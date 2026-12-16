@@ -1,0 +1,67 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Workbench.App.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="720"
+        x:Class="Workbench.App.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Icon="/Assets/avalonia-logo.ico"
+        Width="1200" Height="720" MinWidth="860" MinHeight="440"
+        Title="Workbench">
+
+  <Design.DataContext>
+    <vm:MainViewModel />
+  </Design.DataContext>
+
+  <DockPanel>
+
+    <!-- Header: what this is connected to, and everything that controls refreshing. -->
+    <Border DockPanel.Dock="Top" Classes="header">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto">
+
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <TextBlock Text="Workbench" Classes="brand" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding ConnectionLabel}" Classes="subtle" VerticalAlignment="Center" />
+        </StackPanel>
+
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <TextBlock Text="refreshed" Classes="subtle" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding LastRefreshLabel}" VerticalAlignment="Center" />
+        </StackPanel>
+
+        <CheckBox Grid.Column="3" Content="Auto" Margin="16,0,6,0"
+                  IsChecked="{Binding AutoRefresh}"
+                  ToolTip.Tip="Re-reads the pipeline runs on the interval beside this box. Work items are only re-read when you ask." />
+
+        <ComboBox Grid.Column="4" Width="132"
+                  ItemsSource="{Binding IntervalNames}"
+                  SelectedIndex="{Binding IntervalIndex}"
+                  IsEnabled="{Binding AutoRefresh}" />
+
+        <Button Grid.Column="5" Margin="10,0,0,0" Classes="accent"
+                Command="{Binding RefreshAllCommand}"
+                IsEnabled="{Binding IsConnected}"
+                Content="Refresh both" />
+      </Grid>
+    </Border>
+
+    <TabControl SelectedIndex="{Binding SelectedTab}">
+      <TabItem Header="Work items" Content="{Binding WorkItems}" />
+      <TabItem Content="{Binding Pipelines}">
+        <TabItem.Header>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="Pipelines" VerticalAlignment="Center" />
+            <!-- The number of runs still going, in the tab itself, because that is the figure
+                 worth seeing without switching to the tab. -->
+            <Border Classes="pill" IsVisible="{Binding Pipelines.HasRunning}">
+              <TextBlock Text="{Binding Pipelines.RunningCount}" />
+            </Border>
+          </StackPanel>
+        </TabItem.Header>
+      </TabItem>
+      <TabItem Header="Settings" Content="{Binding Settings}" />
+    </TabControl>
+
+  </DockPanel>
+</Window>

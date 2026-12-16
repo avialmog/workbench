@@ -1,0 +1,21 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- DPAPI. Windows-only by nature, which is why SecretStore guards every call into it. -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- So the tests can call the JSON readers directly, rather than those being made public
+         just to be testable and then carrying JsonElement in a public signature for ever. -->
+    <InternalsVisibleTo Include="Workbench.Core.Tests" />
+  </ItemGroup>
+
+</Project>

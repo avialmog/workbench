@@ -1,0 +1,124 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Workbench.App.ViewModels"
+             xmlns:core="using:Workbench.Core"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="640"
+             x:Class="Workbench.App.Views.WorkItemsView"
+             x:DataType="vm:WorkItemsViewModel">
+
+  <Grid ColumnDefinitions="230,*">
+
+    <!-- Filters. Every one of these changes the query that goes to the server rather than
+         filtering a local copy, so the counts below are always the project's counts. -->
+    <Border Grid.Column="0" Classes="sidebar">
+      <ScrollViewer>
+        <StackPanel Spacing="14">
+
+          <StackPanel Spacing="6">
+            <TextBlock Text="Whose" Classes="label" />
+            <ComboBox HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding ScopeNames}"
+                      SelectedIndex="{Binding ScopeIndex}" />
+          </StackPanel>
+
+          <CheckBox Content="Open items only" IsChecked="{Binding OpenOnly}" />
+
+          <StackPanel Spacing="6">
+            <TextBlock Text="Changed" Classes="label" />
+            <ComboBox HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding RecencyNames}"
+                      SelectedIndex="{Binding RecencyIndex}" />
+          </StackPanel>
+
+          <StackPanel Spacing="6">
+            <TextBlock Text="Title contains" Classes="label" />
+            <TextBox PlaceholderText="press Enter to search"
+                     Text="{Binding Search}">
+              <TextBox.KeyBindings>
+                <KeyBinding Gesture="Enter" Command="{Binding CommitSearchCommand}" />
+              </TextBox.KeyBindings>
+            </TextBox>
+          </StackPanel>
+
+          <StackPanel Spacing="6" IsVisible="{Binding Types.Count}">
+            <TextBlock Text="Type" Classes="label" />
+            <ItemsControl ItemsSource="{Binding Types}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:WorkItemsViewModel+TypeFilter">
+                  <CheckBox Content="{Binding Name}" IsChecked="{Binding Selected}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <Button Content="Clear filters" HorizontalAlignment="Stretch"
+                  Command="{Binding ClearFiltersCommand}" />
+
+          <StackPanel Spacing="4">
+            <TextBlock Text="Query sent" Classes="label" />
+            <!-- Shown rather than hidden: when a list is empty the first useful question is what
+                 was actually asked, and guessing at it from four controls is worse than reading
+                 it. -->
+            <SelectableTextBlock Text="{Binding QueryText}" Classes="code" TextWrapping="Wrap" />
+          </StackPanel>
+
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+
+    <DockPanel Grid.Column="1">
+
+      <Border DockPanel.Dock="Top" Classes="statusbar">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <TextBlock Grid.Column="0" Text="{Binding Status}" VerticalAlignment="Center" />
+          <ProgressBar Grid.Column="1" Classes="thin" IsIndeterminate="True" Margin="12,0"
+                       IsVisible="{Binding IsBusy}" />
+          <Button Grid.Column="2" Content="Open in browser"
+                  Command="{Binding OpenInBrowserCommand}" />
+        </Grid>
+      </Border>
+
+      <Border DockPanel.Dock="Top" Classes="error" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <SelectableTextBlock Text="{Binding Error}" TextWrapping="Wrap" />
+      </Border>
+
+      <!-- Header row. Its widths are repeated in the row template below; the two have to stay in
+           step, which is the price of not pulling in a grid control a minor version behind the
+           rest of Avalonia. -->
+      <Border DockPanel.Dock="Top" Classes="columns">
+        <Grid ColumnDefinitions="92,64,*,112,168,124,104">
+          <TextBlock Grid.Column="0" Text="Type" />
+          <TextBlock Grid.Column="1" Text="ID" />
+          <TextBlock Grid.Column="2" Text="Title" />
+          <TextBlock Grid.Column="3" Text="State" />
+          <TextBlock Grid.Column="4" Text="Assigned to" />
+          <TextBlock Grid.Column="5" Text="Sprint" />
+          <TextBlock Grid.Column="6" Text="Changed" />
+        </Grid>
+      </Border>
+
+      <ListBox ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}"
+               Classes="rows">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="core:WorkItem">
+            <Grid ColumnDefinitions="92,64,*,112,168,124,104">
+              <TextBlock Grid.Column="0" Text="{Binding Type}" Classes="subtle" />
+              <TextBlock Grid.Column="1" Text="{Binding Id}" Classes="subtle" />
+              <TextBlock Grid.Column="2" Text="{Binding Title}" TextTrimming="CharacterEllipsis"
+                         ToolTip.Tip="{Binding Title}" />
+              <TextBlock Grid.Column="3" Text="{Binding State}" />
+              <TextBlock Grid.Column="4" Text="{Binding AssignedTo}" TextTrimming="CharacterEllipsis" />
+              <TextBlock Grid.Column="5" Text="{Binding Sprint}" Classes="subtle"
+                         TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding IterationPath}" />
+              <TextBlock Grid.Column="6" Text="{Binding ChangedDate, StringFormat='{}{0:dd MMM}'}"
+                         Classes="subtle" />
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+    </DockPanel>
+  </Grid>
+</UserControl>
