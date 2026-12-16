@@ -9,6 +9,14 @@ pick; pipelines come from Azure DevOps, since Jira has none.
 Built with .NET 10 and [Avalonia](https://avaloniaui.net) — a native window, no browser engine
 bundled, cross-platform except for the token store, which is Windows DPAPI.
 
+![work items, dark](docs/work-items-dark.png)
+
+![pipeline runs, dark](docs/pipelines-dark.png)
+
+The window follows the system between light and dark; those two are dark. The names and numbers
+in them are invented — the screenshots were taken against a local stub server rather than a real
+organization, so nothing anyone works on is in them.
+
 ![the connection page](docs/settings.png)
 
 ## What it does
@@ -73,9 +81,15 @@ Two things went wrong on the way here, both worth knowing if you touch this code
   box and left the next array lookup out of range. Each such index is saved and clamped back across
   the switch.
 
-Both are held down by tests: every English key has a Hebrew one, no key is left untranslated
+A third was subtler. Dates reach the window through a binding's `StringFormat`, and a binding
+formats with `CultureInfo.CurrentCulture` — so on a machine set to Hebrew the English window
+printed English words and Hebrew month names in the same row. The culture now moves with the
+language, and everything that goes on the wire asks for `InvariantCulture` explicitly.
+
+All three are held down by tests: every English key has a Hebrew one, no key is left untranslated
 except the three that are names on purpose, the `{0}` placeholders match between the two
-languages, and every `{app:Tr key}` written in the XAML actually exists.
+languages, every `{app:Tr key}` written in the XAML actually exists, and switching the language
+moves the culture with it.
 
 ## Getting started
 
@@ -158,8 +172,8 @@ paste into a bug report unread.
 | Project | What is in it |
 | --- | --- |
 | `Workbench.Core` | Both tracker clients, the query builder, the models, the token store. No UI. |
-| `Workbench.Core.Tests` | 103 tests, no network and no token. |
-| `Workbench.App.Tests` | 7 tests over the two string tables and the XAML that reads them. |
+| `Workbench.Core.Tests` | 106 tests, no network and no token. |
+| `Workbench.App.Tests` | 8 tests over the two string tables and the XAML that reads them. |
 | `Workbench.App` | The Avalonia window. |
 
 ### On the tests
