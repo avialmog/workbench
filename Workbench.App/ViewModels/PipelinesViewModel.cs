@@ -50,15 +50,17 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
 
     private void Reload()
     {
-        if (session.IsConnected) _ = LoadAsync();
+        if (session.HasPipelines) _ = LoadAsync();
     }
 
     [RelayCommand]
     public async Task LoadAsync()
     {
-        if (session.Client is not { } client)
+        if (session.Pipelines is not { } client)
         {
-            Status = "Not connected. Add an organization and a token in Settings.";
+            // Said plainly, because reading work items from Jira and leaving Azure DevOps
+            // unconfigured is a perfectly reasonable thing to have done.
+            Status = "Pipelines come from Azure DevOps. Add an organization and a token in Settings.";
             Runs.Clear();
             return;
         }
@@ -100,7 +102,7 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
         catch (OperationCanceledException)
         {
         }
-        catch (AzureDevOpsException error)
+        catch (TrackerException error)
         {
             Error = error.Message;
             Status = "Could not load runs.";
@@ -118,7 +120,7 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
             foreach (var definition in await client.ListDefinitionsAsync(token))
                 Definitions.Add(new DefinitionFilter(definition, this));
         }
-        catch (AzureDevOpsException)
+        catch (TrackerException)
         {
             // Same reasoning as the work item types: an empty filter means "all pipelines", so
             // the run list is unaffected.
@@ -140,7 +142,8 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
     [RelayCommand]
     private void OpenInBrowser()
     {
-        if (Selected is { } row) Browser.Open(session.Connection.BuildPage(row.Run.Id));
+        if (Selected is { } row && session.Pipelines is { } client)
+            Browser.Open(client.Connection.BuildPage(row.Run.Id));
     }
 
     [RelayCommand]
@@ -156,8 +159,8 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
         Definitions.Clear();
         RunningCount = 0;
         FailedCount = 0;
-        Status = session.IsConnected ? "Loading…" : "Not connected.";
-        if (session.IsConnected) _ = LoadAsync();
+        Status = session.HasPipelines ? "Loading…" : "Not connected.";
+        if (session.HasPipelines) _ = LoadAsync();
     }
 
     /// <summary>

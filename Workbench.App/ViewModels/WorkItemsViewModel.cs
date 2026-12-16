@@ -47,8 +47,14 @@ public partial class WorkItemsViewModel(Session session) : ViewModelBase
         Types = [.. Types.Where(t => t.Selected).Select(t => t.Name)],
     };
 
-    /// <summary>The WIQL as it will be sent, shown under the filters so nothing is a black box.</summary>
-    public string QueryText => Query.ToWiql();
+    /// <summary>
+    /// The query as the tracker will receive it - WIQL for Azure DevOps, JQL for Jira - shown
+    /// under the filters so nothing is a black box.
+    /// </summary>
+    public string QueryText => session.WorkItems?.Render(Query) ?? Query.ToWiql();
+
+    /// <summary>Which tracker these rows came from, for the heading above them.</summary>
+    public string SourceName => session.WorkItems?.Name ?? "";
 
     // Any filter change re-runs the query; the server does the filtering, so there is nothing to
     // filter here and no stale local copy to keep in step.
@@ -59,7 +65,7 @@ public partial class WorkItemsViewModel(Session session) : ViewModelBase
     private void Reload()
     {
         OnPropertyChanged(nameof(QueryText));
-        if (session.IsConnected) _ = LoadAsync();
+        if (session.HasWorkItems) _ = LoadAsync();
     }
 
     /// <summary>
@@ -76,9 +82,11 @@ public partial class WorkItemsViewModel(Session session) : ViewModelBase
     [RelayCommand]
     public async Task LoadAsync()
     {
-        if (session.Client is not { } client)
+        if (session.WorkItems is not { } client)
         {
-            Status = "Not connected. Add an organization and a token in Settings.";
+            Status = session.Settings.WorkItemSource == WorkItemSourceKind.Jira
+                ? "Jira is not configured. Add the site, your e-mail and an API token in Settings."
+                : "Not connected. Add an organization and a token in Settings.";
             Items.Clear();
             return;
         }
@@ -117,7 +125,7 @@ public partial class WorkItemsViewModel(Session session) : ViewModelBase
         {
             // Superseded by a newer request; the newer one owns the status line now.
         }
-        catch (AzureDevOpsException error)
+        catch (TrackerException error)
         {
             Error = error.Message;
             Status = "Could not load work items.";
@@ -128,14 +136,14 @@ public partial class WorkItemsViewModel(Session session) : ViewModelBase
         }
     }
 
-    private async Task LoadTypesAsync(AzureDevOpsClient client, CancellationToken token)
+    private async Task LoadTypesAsync(IWorkItemSource client, CancellationToken token)
     {
         try
         {
-            foreach (var name in await client.ListWorkItemTypesAsync(token))
+            foreach (var name in await client.ListTypesAsync(token))
                 Types.Add(new TypeFilter(name, this));
         }
-        catch (AzureDevOpsException)
+        catch (TrackerException)
         {
             // The type list is a convenience. Losing it leaves the filter empty, which means
             // "every type" - so the work item list itself still loads.
@@ -145,7 +153,10 @@ public partial class WorkItemsViewModel(Session session) : ViewModelBase
     [RelayCommand]
     private void OpenInBrowser()
     {
-        if (Selected is { } item) Browser.Open(session.Connection.WorkItemPage(item.Id));
+        // The address comes with the item rather than being built here, because only the source
+        // that produced it knows its tracker's web address - which in both cases is not the API
+        // address the item was fetched from.
+        if (Selected?.Url is { } url) Browser.Open(url);
     }
 
     [RelayCommand]
@@ -163,8 +174,10 @@ public partial class WorkItemsViewModel(Session session) : ViewModelBase
     {
         Items.Clear();
         Types.Clear();
-        Status = session.IsConnected ? "Loading…" : "Not connected.";
-        if (session.IsConnected) _ = LoadAsync();
+        OnPropertyChanged(nameof(QueryText));
+        OnPropertyChanged(nameof(SourceName));
+        Status = session.HasWorkItems ? "Loading…" : "Not connected.";
+        if (session.HasWorkItems) _ = LoadAsync();
     }
 
     /// <summary>One checkable work item type in the filter list.</summary>

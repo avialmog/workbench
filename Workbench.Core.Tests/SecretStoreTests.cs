@@ -1,14 +1,14 @@
 namespace Workbench.Core.Tests;
 
 /// <summary>
-/// These run only on Windows, because DPAPI is Windows. On anything else they are skipped rather
-/// than passed, so a green run elsewhere does not claim to have checked the token store.
+/// The token store. The DPAPI half runs only on Windows and is skipped, not passed, anywhere
+/// else, so a green run on another platform does not claim to have checked it.
 /// </summary>
 public class SecretStoreTests : IDisposable
 {
     private readonly string directory = Path.Combine(
         Path.GetTempPath(), "workbench-tests-" + Guid.NewGuid().ToString("n")[..8]);
-    private readonly string? previous;
+    private readonly string previous;
 
     public SecretStoreTests()
     {
@@ -18,66 +18,109 @@ public class SecretStoreTests : IDisposable
 
     public void Dispose()
     {
-        SecretStore.Directory = previous!;
+        SecretStore.Directory = previous;
         if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
         GC.SuppressFinalize(this);
     }
 
     [Fact]
-    public void TheSettingsHalfIsPlainJsonAndTheTokenIsNotInIt()
+    public void TheSettingsFileHoldsNeitherToken()
     {
-        SecretStore.SaveConnection(new Connection("contoso", "Fabrikam"));
-        if (OperatingSystem.IsWindows()) SecretStore.SaveToken("pat-aaaabbbbccccdddd");
+        SecretStore.SaveSettings(new Settings
+        {
+            Azure = new Connection("contoso", "Fabrikam"),
+            Jira = new JiraConnection("https://fabrikam.atlassian.net", "dana@fabrikam.example", "FAB"),
+            WorkItemSource = WorkItemSourceKind.Jira,
+        });
 
-        var settings = File.ReadAllText(Path.Combine(directory, "connection.json"));
+        if (OperatingSystem.IsWindows())
+        {
+            SecretStore.Save(SecretStore.AzureToken, "pat-aaaabbbbccccdddd");
+            SecretStore.Save(SecretStore.JiraToken, "jira-eeeeffffgggghhhh");
+        }
+
+        var settings = File.ReadAllText(Path.Combine(directory, "settings.json"));
 
         Assert.Contains("contoso", settings, StringComparison.Ordinal);
-        // The point of keeping the two apart: this file can be read, edited and pasted into a bug
-        // report without exposing anything.
+        Assert.Contains("FAB", settings, StringComparison.Ordinal);
         Assert.DoesNotContain("pat-", settings, StringComparison.Ordinal);
+        Assert.DoesNotContain("jira-e", settings, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void SettingsSurviveARoundTrip()
+    public void SettingsSurviveARoundTripIncludingTheChoiceOfTracker()
     {
-        var connection = new Connection("contoso", "Big Project", "https://tfs.local/tfs");
-        SecretStore.SaveConnection(connection);
+        var settings = new Settings
+        {
+            Azure = new Connection("contoso", "Big Project", "https://tfs.local/tfs"),
+            Jira = new JiraConnection("https://fabrikam.atlassian.net", "dana@fabrikam.example", "FAB"),
+            WorkItemSource = WorkItemSourceKind.Jira,
+        };
+        SecretStore.SaveSettings(settings);
 
-        Assert.Equal(connection, SecretStore.LoadConnection());
+        var loaded = SecretStore.LoadSettings();
+
+        Assert.Equal(settings.Azure, loaded.Azure);
+        Assert.Equal(settings.Jira, loaded.Jira);
+        Assert.Equal(WorkItemSourceKind.Jira, loaded.WorkItemSource);
     }
 
     [Fact]
     public void AHandEditedSettingsFileThatNoLongerParsesDoesNotStopTheProgramStarting()
     {
         Directory.CreateDirectory(directory);
-        File.WriteAllText(Path.Combine(directory, "connection.json"), "{ not json");
+        File.WriteAllText(Path.Combine(directory, "settings.json"), "{ not json");
 
-        Assert.Null(SecretStore.LoadConnection());
+        // Defaults, not a throw: the settings page comes up blank and can be filled in again.
+        Assert.Equal(WorkItemSourceKind.AzureDevOps, SecretStore.LoadSettings().WorkItemSource);
     }
 
     [Fact]
     public void NoSettingsFileIsNotAnError()
     {
-        Assert.Null(SecretStore.LoadConnection());
+        Assert.False(SecretStore.LoadSettings().Azure.IsConfigured);
+    }
+
+    [Fact]
+    public void ASecretNameThatIsNotOneOfTheTwoIsRefused()
+    {
+        // The name reaches a file path. Trusting it would let "..\\..\\somewhere" out of the
+        // directory, so only the two constants are accepted.
+        Assert.Throws<ArgumentException>(() => SecretStore.Has(@"..\..\elsewhere"));
+        Assert.Throws<ArgumentException>(() => SecretStore.Save("made-up", "x"));
     }
 
     [WindowsFact]
-    public void TheTokenComesBackOutOfDpapiUnchanged()
+    public void EachTokenComesBackOutOfDpapiUnchanged()
     {
-        SecretStore.SaveToken("  pat-aaaabbbbccccdddd  ");
+        SecretStore.Save(SecretStore.AzureToken, "  pat-aaaabbbbccccdddd  ");
+        SecretStore.Save(SecretStore.JiraToken, "jira-eeeeffffgggghhhh");
 
-        Assert.True(SecretStore.HasToken);
-        // Trimmed: a token pasted out of the Azure DevOps dialog often carries whitespace, and a
-        // trailing newline in a Basic header is a 401 with no explanation.
-        Assert.Equal("pat-aaaabbbbccccdddd", SecretStore.ReadToken());
+        // Trimmed: a token pasted out of a browser often carries whitespace, and a trailing
+        // newline in a Basic header is a 401 with no explanation.
+        Assert.Equal("pat-aaaabbbbccccdddd", SecretStore.Read(SecretStore.AzureToken));
+        Assert.Equal("jira-eeeeffffgggghhhh", SecretStore.Read(SecretStore.JiraToken));
+    }
+
+    [WindowsFact]
+    public void TheTwoTokensAreKeptApartSoForgettingOneLeavesTheOther()
+    {
+        SecretStore.Save(SecretStore.AzureToken, "pat-aaaabbbbccccdddd");
+        SecretStore.Save(SecretStore.JiraToken, "jira-eeeeffffgggghhhh");
+
+        SecretStore.Forget(SecretStore.JiraToken);
+
+        Assert.True(SecretStore.Has(SecretStore.AzureToken));
+        Assert.False(SecretStore.Has(SecretStore.JiraToken));
+        Assert.Equal("pat-aaaabbbbccccdddd", SecretStore.Read(SecretStore.AzureToken));
     }
 
     [WindowsFact]
     public void WhatIsOnDiskIsNotTheToken()
     {
-        SecretStore.SaveToken("pat-aaaabbbbccccdddd");
+        SecretStore.Save(SecretStore.AzureToken, "pat-aaaabbbbccccdddd");
 
-        var bytes = File.ReadAllBytes(Path.Combine(directory, "token.secret"));
+        var bytes = File.ReadAllBytes(Path.Combine(directory, "azure-devops.secret"));
 
         Assert.DoesNotContain("pat-aaaabbbbccccdddd",
             System.Text.Encoding.UTF8.GetString(bytes), StringComparison.Ordinal);
@@ -87,23 +130,23 @@ public class SecretStoreTests : IDisposable
     [WindowsFact]
     public void TheDescriptionIsEnoughToTellTwoTokensApartAndNotEnoughToUseEither()
     {
-        SecretStore.SaveToken("pat-aaaabbbbccccdddd");
+        SecretStore.Save(SecretStore.AzureToken, "pat-aaaabbbbccccdddd");
 
-        var described = SecretStore.Describe();
+        var described = SecretStore.Describe(SecretStore.AzureToken);
 
         Assert.Equal("20 characters, ending …dddd", described);
         Assert.DoesNotContain("pat-aaaabbbb", described, StringComparison.Ordinal);
     }
 
     [WindowsFact]
-    public void ForgettingTheTokenRemovesTheFile()
+    public void ForgettingATokenRemovesItsFile()
     {
-        SecretStore.SaveToken("pat-aaaabbbbccccdddd");
-        SecretStore.ForgetToken();
+        SecretStore.Save(SecretStore.AzureToken, "pat-aaaabbbbccccdddd");
+        SecretStore.Forget(SecretStore.AzureToken);
 
-        Assert.False(SecretStore.HasToken);
-        Assert.Equal("none stored", SecretStore.Describe());
-        Assert.Throws<InvalidOperationException>(() => SecretStore.ReadToken());
+        Assert.False(SecretStore.Has(SecretStore.AzureToken));
+        Assert.Equal("none stored", SecretStore.Describe(SecretStore.AzureToken));
+        Assert.Throws<InvalidOperationException>(() => SecretStore.Read(SecretStore.AzureToken));
     }
 
     [Theory]
@@ -111,8 +154,8 @@ public class SecretStoreTests : IDisposable
     [InlineData("   ")]
     public void ABlankTokenIsRefusedBeforeItReachesDisk(string token)
     {
-        Assert.Throws<ArgumentException>(() => SecretStore.SaveToken(token));
-        Assert.False(SecretStore.HasToken);
+        Assert.Throws<ArgumentException>(() => SecretStore.Save(SecretStore.AzureToken, token));
+        Assert.False(SecretStore.Has(SecretStore.AzureToken));
     }
 }
 

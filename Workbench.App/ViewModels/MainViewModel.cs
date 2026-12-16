@@ -34,7 +34,7 @@ public partial class MainViewModel : ViewModelBase
         clock.Start();
 
         // Nothing configured yet: open on Settings rather than on two empty lists.
-        SelectedTab = session.Restore() ? 0 : 2;
+        SelectedTab = session.Restore() ? 0 : SettingsTab;
     }
 
     public WorkItemsViewModel WorkItems { get; }
@@ -50,11 +50,11 @@ public partial class MainViewModel : ViewModelBase
 
     [ObservableProperty] public partial int IntervalIndex { get; set; } = 1;
 
-    public bool IsConnected => session.IsConnected;
+    public bool IsConnected => session.HasWorkItems || session.HasPipelines;
 
-    public string ConnectionLabel => session.IsConnected
-        ? $"{session.Connection.Organization} / {session.Connection.Project}"
-        : "not connected";
+    /// <summary>What the header says we are looking at - the work item tracker, since that is
+    /// the one that can differ from the obvious answer.</summary>
+    public string ConnectionLabel => session.WorkItemsLabel;
 
     private void OnTick(object? sender, EventArgs e)
     {
@@ -69,7 +69,7 @@ public partial class MainViewModel : ViewModelBase
                 ? $"{(int)since.TotalSeconds}s ago"
                 : $"{(int)since.TotalMinutes}m ago";
 
-        if (!AutoRefresh || !session.IsConnected) return;
+        if (!AutoRefresh || !session.HasPipelines) return;
         if (since.TotalSeconds < IntervalSeconds[IntervalIndex]) return;
 
         // Only the pipelines list refreshes on the timer. Work items change on human time scales,
@@ -89,4 +89,10 @@ public partial class MainViewModel : ViewModelBase
         else
             await Task.WhenAll(Pipelines.LoadAsync(), WorkItems.LoadAsync());
     }
+
+    /// <summary>
+    /// Settings is tab 2. Named rather than written as a bare 2 in two places, because the
+    /// startup choice and any later jump have to agree about which tab that is.
+    /// </summary>
+    private const int SettingsTab = 2;
 }

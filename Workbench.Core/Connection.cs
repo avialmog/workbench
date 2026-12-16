@@ -2,9 +2,12 @@ namespace Workbench.Core;
 
 /// <summary>
 /// Where to look and what to call it. The personal access token is deliberately not here: it
-/// lives in <see cref="SecretStore"/>, encrypted, so that the settings half of the configuration
-/// can be written to a plain file, read in a text editor and pasted into a bug report without
-/// leaking anything.
+/// lives in <see cref="SecretStore"/>, encrypted, so the settings can be written to a plain file
+/// and read in a text editor.
+///
+/// That file is not nothing, though - alongside this it holds the Jira account's e-mail address,
+/// which is half of that tracker's credential and a personal detail besides. It is configuration
+/// rather than a secret, but it is not something to paste into a bug report unread.
 /// </summary>
 /// <param name="Organization">
 /// The organization name as it appears in the URL - "contoso" in https://dev.azure.com/contoso -

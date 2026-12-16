@@ -54,4 +54,8 @@ public sealed class StubTransport : HttpMessageHandler
     public AzureDevOpsClient Client(Connection? connection = null) => new(
         new HttpClient(this),
         connection ?? new Connection("contoso", "Fabrikam"));
+
+    public JiraClient Jira(JiraConnection? connection = null) => new(
+        new HttpClient(this),
+        connection ?? new JiraConnection("https://fabrikam.atlassian.net", "dana@fabrikam.example", "FAB"));
 }

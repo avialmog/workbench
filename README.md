@@ -1,7 +1,10 @@
 # Workbench
 
-A desktop window onto one Azure DevOps project: the work items assigned to you and the pipeline
-runs going past, in two lists that refresh themselves.
+[![build](https://github.com/avialmog/workbench/actions/workflows/build.yml/badge.svg)](https://github.com/avialmog/workbench/actions/workflows/build.yml)
+
+A desktop window onto your work: the items assigned to you and the pipeline runs going past, in
+two lists that refresh themselves. Work items come from **Azure DevOps or Jira**, whichever you
+pick; pipelines come from Azure DevOps, since Jira has none.
 
 Built with .NET 10 and [Avalonia](https://avaloniaui.net) — a native window, no browser engine
 bundled, cross-platform except for the token store, which is Windows DPAPI.
@@ -12,9 +15,30 @@ bundled, cross-platform except for the token store, which is Windows DPAPI.
 
 **Work items.** Filters by whose they are (assigned to you, opened by you, everyone), whether
 they are open, how recently they changed, their type, and a title search. Every filter changes
-the WIQL query sent to the server rather than filtering a local copy, so the count under the list
-is the project's count and not a page's. The query it sends is printed under the filters, because
+the query sent to the server rather than filtering a local copy, so the count under the list is
+the project's count and not a page's. The query it sends is printed under the filters, because
 when a list comes back empty the first useful question is what was actually asked.
+
+The same filters drive both trackers: one `WorkItemQuery`, rendered as WIQL for Azure DevOps and
+as JQL for Jira. The two renderings are not as similar as they look, and the differences are
+where the bugs live:
+
+| | Azure DevOps | Jira |
+| --- | --- | --- |
+| Escaping a quote | doubled: `'won''t'` | backslash: `"won\"t"` |
+| "Still open" | by state name — `NOT IN ('Closed', 'Done', 'Removed', 'Resolved')` | by status *category* — `statusCategory != Done` |
+| Who am I | `@me` | `currentUser()` |
+| Recency | `@today - 14` | `updated >= -14d` |
+| Round trips | two: WIQL returns ids, then a batch call fetches fields | one: the search returns the issues |
+| Paging | ids in chunks of 200 | an opaque `nextPageToken` |
+
+The status category is the one worth dwelling on. Any Jira project can rename any status it has,
+so matching on the name "Done" proves nothing — but every status sits in one of three fixed
+categories, and the API says which. A project whose finished state is called "Shipped" is read
+correctly, and no list of names could manage it. Azure DevOps has to be asked the other way round
+because its API will not tell you which states are terminal, which is why those four names are
+written out — and why a custom process with a fifth terminal state will show those items as open,
+erring towards showing too much rather than hiding something.
 
 **Pipelines.** The most recent runs, newest first, filterable by pipeline. The elapsed time of a
 running build ticks without going back to the server — a run's duration is computable from its
@@ -27,11 +51,20 @@ WIQL evaluation, which is not something to do to a shared server every thirty se
 
 ## Getting started
 
-1. In Azure DevOps, go to **User settings → Personal access tokens** and create a token with
-   **Read** access to **Work Items** and to **Build**. Nothing here writes, so read scopes are
-   all it needs.
-2. Run the app. It opens on **Settings** when nothing is configured.
-3. Fill in the organization and project, paste the token, and press **Test and save**.
+Run the app. It opens on **Settings** when nothing is configured.
+
+**For Azure DevOps**, go to **User settings → Personal access tokens** and create a token with
+**Read** access to **Work Items** and to **Build**. Nothing here writes, so read scopes are all it
+needs. Fill in the organization and project, paste the token, and press **Test and save**.
+
+**For Jira**, create an API token at [id.atlassian.com](https://id.atlassian.com) under
+**Security → API tokens**. Jira Cloud authenticates on the pair, so the token only works beside
+the e-mail address of the account it was made for — which is why the address is asked for, and
+why a token with the wrong address beside it gives a 401 that looks exactly like a wrong token.
+The project key is the short prefix on the issues themselves: `FAB` in `FAB-412`.
+
+You can configure both. Pipelines will use the Azure DevOps connection whichever tracker the work
+items come from.
 
 The connection is tested before it is saved. Saving first and testing afterwards would leave the
 machine configured with a token that does not work, and the next start would then fail somewhere
@@ -76,23 +109,28 @@ The assembly is named `Workbench` while the project is `Workbench.App`, so the f
 `App.axaml` includes its stylesheet from `avares://Workbench/Styles.axaml`. Renaming one without
 the other compiles cleanly and throws on startup.
 
-## Where the token lives
+## Where the tokens live
 
-Encrypted with Windows DPAPI under your own account, in
-`%LOCALAPPDATA%\Workbench\token.secret`. Bound to the account, so copying the file to another
-machine yields nothing.
+Encrypted with Windows DPAPI under your own account, one file per tracker, in
+`%LOCALAPPDATA%\Workbench\`. Bound to the account, so copying a file to another machine yields
+nothing.
 
-It is never written to the settings file beside it, never logged, and never sent anywhere but the
-server you configured. There is no code path in the program that displays it again — the Settings
-page can only report its length and last four characters, which is enough to tell two of your
-tokens apart and far too little to use. **Forget the stored token** deletes it.
+Neither is written to the settings file beside them, neither is logged, and neither is sent
+anywhere but the server you configured. There is no code path in the program that displays either
+again — the Settings page can only report a token's length and last four characters, which is
+enough to tell two of your tokens apart and far too little to use. **forget it** deletes one.
+
+The settings file itself is plain JSON and holds the organization, the project, the Jira site and
+key — and the Jira account's e-mail address, which is half of that tracker's credential and a
+personal detail besides. It is configuration rather than a secret, but it is not something to
+paste into a bug report unread.
 
 ## Layout
 
 | Project | What is in it |
 | --- | --- |
-| `Workbench.Core` | The Azure DevOps client, the query builder, the models, the token store. No UI. |
-| `Workbench.Core.Tests` | 69 tests, no network and no token. |
+| `Workbench.Core` | Both tracker clients, the query builder, the models, the token store. No UI. |
+| `Workbench.Core.Tests` | 103 tests, no network and no token. |
 | `Workbench.App` | The Avalonia window. |
 
 ### On the tests
@@ -104,7 +142,7 @@ from Microsoft's published schemas, not captured from a live organization. That 
 reports the server's own error text rather than replacing it with a message of its own — Azure
 DevOps' errors are specific, and the first real connection is what settles the rest.
 
-Two things the tests exist to hold down, both of which look like bugs and are not:
+Three things the tests exist to hold down, all of which look like bugs and are not:
 
 - `Uri.ToString()` returns the **unescaped** display form, while `AbsoluteUri` is what goes on the
   wire. A project name with a space reads as unescaped in the first and is correct in the second.
@@ -114,6 +152,10 @@ Two things the tests exist to hold down, both of which look like bugs and are no
   only the status code gets as far as the JSON parser and reports an unexpected character at line
   1 — which tells you nothing about your expired token. The client checks the content type and
   says what actually happened.
+- In JQL, the backslash in a search term has to be escaped **before** the quote, not after.
+  Doing it the other way produces `\\"` for a trailing backslash, where the backslash's own
+  escape then swallows the quote's. Nothing throws; the search just quietly matches the wrong
+  thing.
 
 ```
 dotnet test

@@ -1,14 +1,31 @@
 namespace Workbench.Core;
 
+/// <summary>Which tracker the work items are read from.</summary>
+public enum WorkItemSourceKind
+{
+    AzureDevOps,
+    Jira,
+}
+
 /// <summary>
-/// One work item, flattened out of the API's `fields` dictionary into the dozen things the list
-/// actually shows. The raw response nests every field under a string key and types them all as
-/// JSON values; carrying that shape into the user interface would mean a dictionary lookup and a
-/// cast at every binding.
+/// One work item, from either tracker.
+///
+/// The two are not the same thing underneath and this type does not pretend otherwise: it carries
+/// what both have and what the list shows, and leaves the rest. Jira has no iteration path, Azure
+/// DevOps has no issue key separate from its id, and a model that invented either would be
+/// lying in a column.
 /// </summary>
 public sealed record WorkItem
 {
+    /// <summary>The tracker's numeric id. For Jira this is the internal id, not the key.</summary>
     public required int Id { get; init; }
+
+    /// <summary>
+    /// What a person calls this item: "PROJ-412" in Jira, "412" in Azure DevOps. This is what the
+    /// list shows and what gets quoted in a message to a colleague.
+    /// </summary>
+    public required string Key { get; init; }
+
     public required string Type { get; init; }
     public required string Title { get; init; }
     public required string State { get; init; }
@@ -18,11 +35,33 @@ public sealed record WorkItem
 
     public DateTimeOffset? ChangedDate { get; init; }
     public DateTimeOffset? CreatedDate { get; init; }
-    public string IterationPath { get; init; } = "";
-    public string Tags { get; init; } = "";
-    public int? Priority { get; init; }
 
-    public bool IsOpen => !WorkItemQuery.TerminalStates.Contains(State, StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// Azure DevOps' iteration path. Empty for Jira, where the sprint is a custom field whose id
+    /// differs between sites, so there is nothing to read without guessing.
+    /// </summary>
+    public string IterationPath { get; init; } = "";
+
+    public string Tags { get; init; } = "";
+
+    /// <summary>
+    /// Text, not a number: Azure DevOps grades priority 1 to 4 and Jira names it ("High",
+    /// "Blocker"), and the column shows whichever the tracker said.
+    /// </summary>
+    public string Priority { get; init; } = "";
+
+    /// <summary>
+    /// Where to open it. Built by whichever source produced the item, because only that source
+    /// knows its tracker's web address - which in both cases is not the API address.
+    /// </summary>
+    public Uri? Url { get; init; }
+
+    /// <summary>
+    /// Whether this is still being worked on. Each source decides: Azure DevOps by the state
+    /// name, Jira by its status category, which is a fact the API states rather than a name this
+    /// program has to recognise.
+    /// </summary>
+    public required bool IsOpen { get; init; }
 
     /// <summary>The last iteration path segment, which is the sprint name people use.</summary>
     public string Sprint => IterationPath.Split('\\').LastOrDefault() ?? "";

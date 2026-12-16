@@ -46,7 +46,10 @@ public class WorkItemReadingTests
         Assert.Equal("Export times out", item.Title);
         Assert.Equal("Active", item.State);
         Assert.Equal("Dana Rivers", item.AssignedTo);
-        Assert.Equal(2, item.Priority);
+        Assert.Equal("2", item.Priority);
+        // No separate key in Azure DevOps: the number is what people quote.
+        Assert.Equal("412", item.Key);
+        Assert.Equal("https://dev.azure.com/contoso/Fabrikam/_workitems/edit/412", item.Url!.ToString());
         Assert.Equal("Sprint 12", item.Sprint);
         Assert.True(item.IsOpen);
         Assert.Equal(new DateTimeOffset(2026, 12, 14, 8, 31, 2, 100, TimeSpan.Zero), item.ChangedDate);
@@ -152,7 +155,7 @@ public class WorkItemReadingTests
             "<!DOCTYPE html><html><head><title>Sign In</title></head><body></body></html>",
             "text/html");
 
-        var error = await Assert.ThrowsAsync<AzureDevOpsException>(
+        var error = await Assert.ThrowsAsync<TrackerException>(
             () => stub.Client().WhoAmIAsync());
 
         Assert.Contains("personal access token", error.Message, StringComparison.Ordinal);
@@ -168,7 +171,7 @@ public class WorkItemReadingTests
         var stub = new StubTransport().Respond(HttpStatusCode.BadRequest,
             """{"$id":"1","message":"VS403474: You have exceeded the maximum number of work items.","typeKey":"QueryResultSizeLimitExceededException"}""");
 
-        var error = await Assert.ThrowsAsync<AzureDevOpsException>(
+        var error = await Assert.ThrowsAsync<TrackerException>(
             () => stub.Client().QueryIdsAsync(new WorkItemQuery()));
 
         Assert.Equal("400: VS403474: You have exceeded the maximum number of work items.", error.Message);
@@ -179,7 +182,7 @@ public class WorkItemReadingTests
     {
         var stub = new StubTransport().Respond(HttpStatusCode.Forbidden, "{}");
 
-        var error = await Assert.ThrowsAsync<AzureDevOpsException>(
+        var error = await Assert.ThrowsAsync<TrackerException>(
             () => stub.Client().QueryIdsAsync(new WorkItemQuery()));
 
         Assert.Equal("403: the token is valid but lacks the scope for this call.", error.Message);

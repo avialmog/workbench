@@ -114,9 +114,9 @@ public class WorkItemQueryTests
         // The batch endpoint returns every field a work item has when none are named, which on a
         // mature project is a few hundred per item. Each column therefore has to appear here or
         // it binds to nothing.
-        Assert.Contains("System.Title", WorkItemQuery.Fields);
-        Assert.Contains("System.AssignedTo", WorkItemQuery.Fields);
-        Assert.Contains("System.IterationPath", WorkItemQuery.Fields);
-        Assert.Contains("Microsoft.VSTS.Common.Priority", WorkItemQuery.Fields);
+        Assert.Contains("System.Title", WorkItemQuery.AzureFields);
+        Assert.Contains("System.AssignedTo", WorkItemQuery.AzureFields);
+        Assert.Contains("System.IterationPath", WorkItemQuery.AzureFields);
+        Assert.Contains("Microsoft.VSTS.Common.Priority", WorkItemQuery.AzureFields);
     }
 }

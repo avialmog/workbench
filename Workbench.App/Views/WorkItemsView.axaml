@@ -91,7 +91,7 @@
            step, which is the price of not pulling in a grid control a minor version behind the
            rest of Avalonia. -->
       <Border DockPanel.Dock="Top" Classes="columns">
-        <Grid ColumnDefinitions="92,64,*,112,168,124,104">
+        <Grid ColumnDefinitions="92,92,*,112,168,124,104">
           <TextBlock Grid.Column="0" Text="Type" />
           <TextBlock Grid.Column="1" Text="ID" />
           <TextBlock Grid.Column="2" Text="Title" />
@@ -106,9 +106,10 @@
                Classes="rows">
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="core:WorkItem">
-            <Grid ColumnDefinitions="92,64,*,112,168,124,104">
+            <Grid ColumnDefinitions="92,92,*,112,168,124,104">
               <TextBlock Grid.Column="0" Text="{Binding Type}" Classes="subtle" />
-              <TextBlock Grid.Column="1" Text="{Binding Id}" Classes="subtle" />
+              <TextBlock Grid.Column="1" Text="{Binding Key}" Classes="subtle"
+                         TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Key}" />
               <TextBlock Grid.Column="2" Text="{Binding Title}" TextTrimming="CharacterEllipsis"
                          ToolTip.Tip="{Binding Title}" />
               <TextBlock Grid.Column="3" Text="{Binding State}" />

@@ -13,7 +13,7 @@ namespace Workbench.Core;
 /// are specific ("TF401019: The Git repository does not exist", "VS402337: ..."), and a replaced
 /// message would cost the one piece of information worth having.
 /// </summary>
-public sealed class AzureDevOpsException(string message, HttpStatusCode? status = null)
+public sealed class TrackerException(string message, HttpStatusCode? status = null)
     : Exception(message)
 {
     public HttpStatusCode? Status { get; } = status;
@@ -26,8 +26,12 @@ public sealed class AzureDevOpsException(string message, HttpStatusCode? status 
 /// that answers from recorded payloads. Everything below the transport - the request shapes, the
 /// chunking, the field flattening - is then exercised for real without a server or a token.
 /// </summary>
-public sealed class AzureDevOpsClient(HttpClient http, Connection connection)
+public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : IWorkItemSource
 {
+    public string Name => "Azure DevOps";
+
+    public string Render(WorkItemQuery query) => query.ToWiql();
+
     /// <summary>
     /// The documented ceiling on <c>workitemsbatch</c>. Asking for 201 ids is an error, not a
     /// truncated answer, so the id list is cut into chunks of this size.
@@ -93,7 +97,7 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection)
         foreach (var chunk in Chunks(wanted, BatchLimit))
         {
             using var json = await PostAsync(Connection.ProjectRoot, "wit/workitemsbatch",
-                new { ids = chunk, fields = WorkItemQuery.Fields }, ct);
+                new { ids = chunk, fields = WorkItemQuery.AzureFields }, ct);
 
             items.AddRange(json.RootElement.GetProperty("value").EnumerateArray().Select(ReadWorkItem));
         }
@@ -116,7 +120,7 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection)
     }
 
     /// <summary>The project's work item types, for the type filter.</summary>
-    public async Task<IReadOnlyList<string>> ListWorkItemTypesAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<string>> ListTypesAsync(CancellationToken ct = default)
     {
         using var json = await GetAsync(Connection.ProjectRoot, "wit/workitemtypes", [], ct);
         return [.. json.RootElement.GetProperty("value").EnumerateArray()
@@ -125,22 +129,30 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection)
             .Order(StringComparer.CurrentCulture)];
     }
 
-    private static WorkItem ReadWorkItem(JsonElement element)
+    private WorkItem ReadWorkItem(JsonElement element)
     {
         var fields = element.GetProperty("fields");
+        var id = element.GetProperty("id").GetInt32();
+        var state = Field(fields, "System.State");
 
         return new WorkItem
         {
-            Id = element.GetProperty("id").GetInt32(),
+            Id = id,
+            // Azure DevOps has no key separate from the id; the number is what people quote.
+            Key = id.ToString(CultureInfo.InvariantCulture),
             Type = Field(fields, "System.WorkItemType"),
             Title = Field(fields, "System.Title"),
-            State = Field(fields, "System.State"),
+            State = state,
             AssignedTo = Identity(fields, "System.AssignedTo"),
             ChangedDate = Date(fields, "System.ChangedDate"),
             CreatedDate = Date(fields, "System.CreatedDate"),
             IterationPath = Field(fields, "System.IterationPath"),
             Tags = Field(fields, "System.Tags"),
             Priority = Number(fields, "Microsoft.VSTS.Common.Priority"),
+            Url = Connection.WorkItemPage(id),
+            // By name, because the process template is what decides which states are terminal
+            // and the API does not say. Jira, which does say, is read the other way.
+            IsOpen = !WorkItemQuery.TerminalStates.Contains(state, StringComparer.OrdinalIgnoreCase),
         };
     }
 
@@ -239,12 +251,12 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection)
         }
         catch (HttpRequestException error)
         {
-            throw new AzureDevOpsException(
+            throw new TrackerException(
                 $"Could not reach {request.RequestUri?.Host}: {error.Message}");
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new AzureDevOpsException($"{request.RequestUri?.Host} did not answer in time.");
+            throw new TrackerException($"{request.RequestUri?.Host} did not answer in time.");
         }
 
         using (response)
@@ -252,7 +264,7 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection)
             var text = await response.Content.ReadAsStringAsync(ct);
 
             if (!response.IsSuccessStatusCode)
-                throw new AzureDevOpsException(Explain(response, text), response.StatusCode);
+                throw new TrackerException(Explain(response, text), response.StatusCode);
 
             // A rejected token does not always come back as a 401. Azure DevOps answers an
             // unauthenticated browser-shaped request with 200 or 203 and the HTML of its sign-in
@@ -261,7 +273,7 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection)
             // content type turns that into the error it actually is.
             var mediaType = response.Content.Headers.ContentType?.MediaType ?? "";
             if (!mediaType.Contains("json", StringComparison.OrdinalIgnoreCase))
-                throw new AzureDevOpsException(
+                throw new TrackerException(
                     $"{request.RequestUri?.Host} answered {(int)response.StatusCode} with " +
                     $"{(string.IsNullOrEmpty(mediaType) ? "no content type" : mediaType)} instead " +
                     "of JSON, which is what it does when the personal access token is wrong, " +
@@ -274,7 +286,7 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection)
             }
             catch (JsonException error)
             {
-                throw new AzureDevOpsException(
+                throw new TrackerException(
                     $"Could not read the answer from {request.RequestUri?.Host}: {error.Message}",
                     response.StatusCode);
             }
@@ -352,8 +364,13 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection)
             ? parsed
             : null;
 
-    private static int? Number(JsonElement fields, string name) =>
+    /// <summary>
+    /// Azure DevOps grades priority 1 to 4 as a number, while Jira names it. The column shows
+    /// whichever the tracker said, so the number becomes its own text here rather than the model
+    /// carrying two shapes of the same column.
+    /// </summary>
+    private static string Number(JsonElement fields, string name) =>
         fields.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number
-            ? value.GetInt32()
-            : null;
+            ? value.GetInt32().ToString(CultureInfo.InvariantCulture)
+            : "";
 }

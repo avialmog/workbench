@@ -1,13 +1,14 @@
+using System.Globalization;
 using System.Text;
 
 namespace Workbench.Core;
 
 public enum WorkItemScope
 {
-    /// <summary>Assigned to whoever owns the token.</summary>
+    /// <summary>Assigned to whoever owns the credential.</summary>
     AssignedToMe,
 
-    /// <summary>Opened by whoever owns the token, whoever is working on it now.</summary>
+    /// <summary>Opened by whoever owns the credential, whoever is working on it now.</summary>
     CreatedByMe,
 
     /// <summary>Everything in the project, which on a real project is a lot.</summary>
@@ -15,66 +16,66 @@ public enum WorkItemScope
 }
 
 /// <summary>
-/// Builds the WIQL for the work item list. Kept apart from the HTTP client and free of any
-/// dependency on it, because a query string is the one part of this program that can be checked
-/// completely without a server: the text either says what it should or it does not.
+/// The filters above the work item list, kept apart from any client and free of any dependency on
+/// one. A query is rendered into WIQL for Azure DevOps or JQL for Jira; both renderings are pure
+/// functions of this record, which is the one part of the program that can be checked completely
+/// without a server - the text either says what it should or it does not.
 /// </summary>
 public sealed record WorkItemQuery
 {
     public WorkItemScope Scope { get; init; } = WorkItemScope.AssignedToMe;
 
-    /// <summary>
-    /// Hide work items in a terminal state. The terminal states differ between process
-    /// templates - Agile closes items as "Closed", Scrum as "Done", Basic as "Done" as well - so
-    /// the query names all of them rather than guessing which template the project uses.
-    /// </summary>
+    /// <summary>Hide work items that are finished.</summary>
     public bool OpenOnly { get; init; } = true;
 
     /// <summary>
-    /// Restrict to these work item types, or every type when empty. The names are the project's
-    /// own ("Bug", "User Story", "Product Backlog Item"), so nothing is hard-coded.
+    /// Restrict to these item types, or every type when empty. The names are the project's own
+    /// ("Bug", "User Story", "Story", "Sub-task"), so nothing is hard-coded.
     /// </summary>
     public IReadOnlyList<string> Types { get; init; } = [];
 
     /// <summary>Only items touched within this many days, or every item when null.</summary>
     public int? ChangedWithinDays { get; init; }
 
-    /// <summary>
-    /// Free text matched against the title. WIQL has no parameters, so the value is escaped by
-    /// doubling single quotes - see <see cref="Literal"/>.
-    /// </summary>
+    /// <summary>Free text matched against the title.</summary>
     public string TitleContains { get; init; } = "";
 
     /// <summary>
-    /// The states Azure DevOps' own templates use to mean "no longer being worked on". A project
-    /// with a custom process may add others; those items will show as open, which errs towards
-    /// showing too much rather than hiding something.
+    /// The states Azure DevOps' stock process templates use to mean "no longer being worked on".
+    /// Agile closes items as Closed, Scrum as Done, and Resolved is Agile's second-to-last state
+    /// that most teams treat as finished. A project with a custom process may add others; those
+    /// items will show as open, which errs towards showing too much rather than hiding something.
+    ///
+    /// Jira needs no such list: its statuses carry a category, so the API states the fact rather
+    /// than leaving it to be recognised from a name.
     /// </summary>
     public static readonly string[] TerminalStates = ["Closed", "Done", "Removed", "Resolved"];
+
+    // ---- Azure DevOps -----------------------------------------------------------------------
 
     public string ToWiql()
     {
         var where = new List<string> { "[System.TeamProject] = @project" };
 
-        where.Add(Scope switch
+        var identity = Scope switch
         {
             WorkItemScope.AssignedToMe => "[System.AssignedTo] = @me",
             WorkItemScope.CreatedByMe => "[System.CreatedBy] = @me",
             _ => "",
-        });
-        where.RemoveAll(string.IsNullOrEmpty);
+        };
+        if (identity.Length > 0) where.Add(identity);
 
         if (OpenOnly)
-            where.Add($"[System.State] NOT IN ({string.Join(", ", TerminalStates.Select(Literal))})");
+            where.Add($"[System.State] NOT IN ({string.Join(", ", TerminalStates.Select(WiqlLiteral))})");
 
         if (Types.Count > 0)
-            where.Add($"[System.WorkItemType] IN ({string.Join(", ", Types.Select(Literal))})");
+            where.Add($"[System.WorkItemType] IN ({string.Join(", ", Types.Select(WiqlLiteral))})");
 
         if (ChangedWithinDays is { } days)
-            where.Add($"[System.ChangedDate] >= @today - {days}");
+            where.Add($"[System.ChangedDate] >= @today - {days.ToString(CultureInfo.InvariantCulture)}");
 
         if (!string.IsNullOrWhiteSpace(TitleContains))
-            where.Add($"[System.Title] CONTAINS {Literal(TitleContains.Trim())}");
+            where.Add($"[System.Title] CONTAINS {WiqlLiteral(TitleContains.Trim())}");
 
         var sql = new StringBuilder("SELECT [System.Id] FROM WorkItems WHERE ");
         sql.Append(string.Join(" AND ", where));
@@ -84,16 +85,17 @@ public sealed record WorkItemQuery
 
     /// <summary>
     /// WIQL takes no bound parameters, so a value that reaches it has to be escaped in the text.
-    /// The only escape the grammar has is a doubled single quote; there is no backslash form, and
+    /// A doubled single quote is the only escape the grammar has; there is no backslash form, and
     /// inventing one would silently change the search term.
     /// </summary>
-    internal static string Literal(string value) => $"'{value.Replace("'", "''")}'";
+    internal static string WiqlLiteral(string value) => $"'{value.Replace("'", "''")}'";
 
     /// <summary>
-    /// The fields the list displays. Asked for by name because the default response carries every
-    /// field the work item has, which for a mature project is a few hundred of them per item.
+    /// The Azure DevOps fields the list displays. Asked for by name because the default response
+    /// carries every field the work item has, which for a mature project is a few hundred per
+    /// item.
     /// </summary>
-    public static readonly string[] Fields =
+    public static readonly string[] AzureFields =
     [
         "System.Id",
         "System.WorkItemType",
@@ -105,5 +107,72 @@ public sealed record WorkItemQuery
         "System.IterationPath",
         "System.Tags",
         "Microsoft.VSTS.Common.Priority",
+    ];
+
+    // ---- Jira -------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The same filters as JQL. <paramref name="projectKey"/> is the Jira project, which in Azure
+    /// DevOps arrives through the URL instead and so has no place in the WIQL above.
+    /// </summary>
+    public string ToJql(string projectKey)
+    {
+        var where = new List<string>();
+
+        if (!string.IsNullOrWhiteSpace(projectKey))
+            where.Add($"project = {JqlLiteral(projectKey.Trim())}");
+
+        var identity = Scope switch
+        {
+            // currentUser() rather than an account id: the server resolves it from the credential
+            // the request was made with, so nothing here has to know who that is.
+            WorkItemScope.AssignedToMe => "assignee = currentUser()",
+            WorkItemScope.CreatedByMe => "reporter = currentUser()",
+            _ => "",
+        };
+        if (identity.Length > 0) where.Add(identity);
+
+        // statusCategory, not a list of status names. Every Jira workflow is different and a
+        // project can rename every status it has, but the three categories are fixed, and "not
+        // in the Done category" is exactly the question being asked.
+        if (OpenOnly) where.Add("statusCategory != Done");
+
+        if (Types.Count > 0)
+            where.Add($"issuetype in ({string.Join(", ", Types.Select(JqlLiteral))})");
+
+        if (ChangedWithinDays is { } days)
+            where.Add($"updated >= -{days.ToString(CultureInfo.InvariantCulture)}d");
+
+        if (!string.IsNullOrWhiteSpace(TitleContains))
+            where.Add($"summary ~ {JqlLiteral(TitleContains.Trim())}");
+
+        var jql = new StringBuilder();
+        if (where.Count > 0) jql.Append(string.Join(" AND ", where)).Append(' ');
+        jql.Append("ORDER BY updated DESC");
+        return jql.ToString();
+    }
+
+    /// <summary>
+    /// JQL escapes the other way round from WIQL: a backslash, not a doubled quote. Both the
+    /// quote and the backslash itself need one, and the backslash has to be dealt with first or
+    /// the escape added for the quote gets escaped in turn.
+    /// </summary>
+    internal static string JqlLiteral(string value) =>
+        $"\"{value.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"";
+
+    /// <summary>
+    /// The Jira fields the list displays. As with Azure DevOps, named rather than defaulted: a
+    /// Jira issue carries every custom field its project defines.
+    /// </summary>
+    public static readonly string[] JiraFields =
+    [
+        "summary",
+        "status",
+        "issuetype",
+        "assignee",
+        "updated",
+        "created",
+        "labels",
+        "priority",
     ];
 }
