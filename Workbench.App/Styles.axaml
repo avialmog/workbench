@@ -101,6 +101,19 @@
     <Setter Property="MinHeight" Value="0" />
   </Style>
 
+  <!-- A gutter between columns, in the rows and in the header that labels them. Without it a
+       trimmed cell puts its ellipsis hard against the next column's first letter, and the eye
+       reads "the first query...Active" as one run of text rather than two fields. The margin is
+       on the end of the cell rather than the start of the next so that the first column still
+       lines up with the header's own padding. -->
+  <Style Selector="ListBox.rows ListBoxItem Grid > TextBlock">
+    <Setter Property="Margin" Value="0,0,14,0" />
+  </Style>
+
+  <Style Selector="Border.columns > Grid > TextBlock">
+    <Setter Property="Margin" Value="0,0,14,0" />
+  </Style>
+
   <Style Selector="Border.error">
     <Setter Property="Padding" Value="14,10" />
     <Setter Property="Background" Value="{DynamicResource SystemFillColorCriticalBackgroundBrush}" />

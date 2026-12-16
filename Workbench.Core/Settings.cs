@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Workbench.Core;
 
 /// <summary>
@@ -20,9 +22,11 @@ public sealed record Settings
     /// question as whether pipelines will work: a person can read Jira issues with no Azure
     /// organization configured at all, and the pipelines tab then simply says so.
     /// </summary>
+    [JsonIgnore]
     public bool WorkItemsConfigured => WorkItemSource == WorkItemSourceKind.Jira
         ? Jira.IsConfigured && SecretStore.Has(SecretStore.JiraToken)
         : Azure.IsConfigured && SecretStore.Has(SecretStore.AzureToken);
 
+    [JsonIgnore]
     public bool PipelinesConfigured => Azure.IsConfigured && SecretStore.Has(SecretStore.AzureToken);
 }

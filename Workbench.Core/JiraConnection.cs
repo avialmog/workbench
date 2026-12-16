@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Workbench.Core;
 
 /// <summary>
@@ -25,11 +27,20 @@ public sealed record JiraConnection(string SiteUrl, string Email, string Project
     /// </summary>
     public const string ApiVersion = "3";
 
+    [JsonIgnore]
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(ProjectKey) &&
         !string.IsNullOrWhiteSpace(Email) &&
         Uri.TryCreate(SiteUrl, UriKind.Absolute, out _);
 
+    /// <summary>
+    /// Not serialized, and the attribute is load-bearing rather than tidy. The settings file is
+    /// written by serializing this record, and a serializer walks every public property - so with
+    /// no site configured this one evaluated `new Uri("/rest/api/3/")`, which throws. Saving
+    /// settings therefore crashed for anyone who had filled in Azure DevOps and left Jira blank,
+    /// which is the ordinary case. Derived values are recomputed on load in any event.
+    /// </summary>
+    [JsonIgnore]
     public Uri ApiRoot => new($"{SiteUrl.TrimEnd('/')}/rest/api/{ApiVersion}/");
 
     /// <summary>

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Avalonia.Media;
 
 namespace Workbench.App;
@@ -23,7 +24,7 @@ public sealed class Strings(IReadOnlyDictionary<string, string> map)
 
     /// <summary>For the messages that have something substituted into them.</summary>
     public string Format(string key, params object?[] arguments) =>
-        string.Format(System.Globalization.CultureInfo.CurrentCulture, this[key], arguments);
+        string.Format(CultureInfo.CurrentCulture, this[key], arguments);
 }
 
 /// <summary>
@@ -61,13 +62,39 @@ public static class Localization
         ? FlowDirection.RightToLeft
         : FlowDirection.LeftToRight;
 
+    /// <summary>
+    /// The culture that goes with the language, which is not the same thing as the strings.
+    ///
+    /// Dates are shown through a binding's StringFormat, and a binding formats with
+    /// CultureInfo.CurrentCulture - so on a machine set to Hebrew the English window printed its
+    /// dates in Hebrew, which looks like a bug because it is one. Setting the culture here keeps
+    /// the window's months, numbers and day names in step with the words around them. Everything
+    /// that goes on the wire uses InvariantCulture explicitly and is unaffected.
+    /// </summary>
+    public static CultureInfo Culture => Current == Language.Hebrew
+        ? CultureInfo.GetCultureInfo("he-IL")
+        : CultureInfo.GetCultureInfo("en-US");
+
     public static void Use(Language language)
     {
         if (language == Current) return;
 
         Current = language;
         Strings = new Strings(language == Language.Hebrew ? Hebrew : English);
+        ApplyCulture();
         Changed?.Invoke(null, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Called once at startup as well as on every switch, because the window opens in English and
+    /// the machine it runs on may well not be.
+    /// </summary>
+    public static void ApplyCulture()
+    {
+        CultureInfo.DefaultThreadCurrentCulture = Culture;
+        CultureInfo.DefaultThreadCurrentUICulture = Culture;
+        CultureInfo.CurrentCulture = Culture;
+        CultureInfo.CurrentUICulture = Culture;
     }
 
     private static readonly Dictionary<string, string> English = new(StringComparer.Ordinal)

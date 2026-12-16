@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Workbench.Core;
 
 /// <summary>
@@ -30,15 +32,18 @@ public sealed record Connection(string Organization, string Project, string Serv
     /// </summary>
     public const string ApiVersion = "7.1";
 
+    [JsonIgnore]
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(Organization) &&
         !string.IsNullOrWhiteSpace(Project) &&
         Uri.TryCreate(ServerUrl, UriKind.Absolute, out _);
 
     /// <summary>The project-scoped API root, with a trailing slash.</summary>
+    [JsonIgnore]
     public Uri ProjectRoot => new($"{ServerUrl.TrimEnd('/')}/{Escape(Organization)}/{Escape(Project)}/_apis/");
 
     /// <summary>The organization-scoped API root, for the project list.</summary>
+    [JsonIgnore]
     public Uri OrganizationRoot => new($"{ServerUrl.TrimEnd('/')}/{Escape(Organization)}/_apis/");
 
     /// <summary>

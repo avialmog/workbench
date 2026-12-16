@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Workbench.App;
 
@@ -126,6 +127,34 @@ public class LocalizationTests
         // Deliberate: a label reading "someKeyNobodyAdded" says what is wrong and where. A blank
         // one is a mystery, and a throw takes down a window over a missing label.
         Assert.Equal("someKeyNobodyAdded", Localization.Strings["someKeyNobodyAdded"]);
+    }
+
+    [Fact]
+    public void SwitchingLanguageAlsoSwitchesTheCultureThatFormatsDates()
+    {
+        // Dates reach the window through a binding's StringFormat, and a binding formats with
+        // CultureInfo.CurrentCulture - not with anything this class owns. So on a machine set to
+        // Hebrew, the English window printed "16 דצמ׳" in its Changed column: English words,
+        // Hebrew months. The culture has to move with the language or the two disagree.
+        var before = Localization.Current;
+        try
+        {
+            Localization.Use(Language.Hebrew);
+            Assert.Equal("he-IL", CultureInfo.CurrentCulture.Name);
+
+            Localization.Use(Language.English);
+            Assert.Equal("en-US", CultureInfo.CurrentCulture.Name);
+
+            // The point of the whole exercise, stated as the thing a reader would check.
+            Assert.Equal("16 Dec",
+                new DateTimeOffset(2026, 12, 16, 9, 0, 0, TimeSpan.Zero).ToString("dd MMM",
+                    CultureInfo.CurrentCulture));
+        }
+        finally
+        {
+            Localization.Use(before);
+            Localization.ApplyCulture();
+        }
     }
 
     private static HashSet<string> Placeholders(string text) =>
