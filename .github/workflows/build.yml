@@ -1,0 +1,51 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    # Windows rather than Ubuntu on purpose. The token store is DPAPI, and its tests skip
+    # themselves on any other platform - so a green run on Ubuntu would be green while never
+    # having checked that half of the code at all.
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Build
+        run: dotnet build --no-restore --configuration Release
+
+      - name: Test
+        run: dotnet test --no-build --configuration Release --verbosity normal
+
+      # Not just a build: the single-file publish has its own failure modes - a trimmer that
+      # removes views, package symbols that arrive as loose files - and none of them show up in
+      # an ordinary build. Publishing here means the exe is known to be producible from a clean
+      # checkout, not only from the machine it was first made on.
+      - name: Publish one file
+        run: dotnet publish Workbench.App -p:PublishProfile=SingleFile
+
+      - name: Check the publish really is one file
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem artifacts/single-file -File
+          $files | ForEach-Object { "{0,-20} {1,10:N0} bytes" -f $_.Name, $_.Length }
+          if ($files.Count -ne 1) { throw "expected one file, found $($files.Count)" }
+          if ($files[0].Name -ne 'Workbench.exe') { throw "expected Workbench.exe, found $($files[0].Name)" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Workbench-exe
+          path: artifacts/single-file/Workbench.exe
