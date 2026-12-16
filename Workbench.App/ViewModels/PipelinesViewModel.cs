@@ -19,7 +19,8 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
     [ObservableProperty] public partial RunRow? Selected { get; set; }
     [ObservableProperty] public partial bool IsBusy { get; set; }
     [ObservableProperty] public partial string? Error { get; set; }
-    [ObservableProperty] public partial string Status { get; set; } = "Not loaded yet.";
+    [ObservableProperty] public partial string Status { get; set; } =
+        "Not connected. Add an organization and a token in Settings.";
 
     public int[] Counts { get; } = [25, 50, 100, 200];
 

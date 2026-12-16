@@ -75,8 +75,11 @@
           <TextBlock Grid.Column="0" Text="{Binding Status}" VerticalAlignment="Center" />
           <ProgressBar Grid.Column="1" Classes="thin" IsIndeterminate="True" Margin="12,0"
                        IsVisible="{Binding IsBusy}" />
+          <!-- Disabled with nothing selected: the command is harmless when there is no
+               selection, but a button that can be pressed and does nothing is a bug report. -->
           <Button Grid.Column="2" Content="Open in browser"
-                  Command="{Binding OpenInBrowserCommand}" />
+                  Command="{Binding OpenInBrowserCommand}"
+                  IsEnabled="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}" />
         </Grid>
       </Border>
 

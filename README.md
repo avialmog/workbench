@@ -45,6 +45,37 @@ For an on-premises Azure DevOps Server, replace the server address with the coll
 path, such as `https://tfs.example.local/tfs`. The API version used, 7.1, is the newest that both
 the hosted service and Server 2022 answer.
 
+## One executable
+
+```
+dotnet publish Workbench.App -p:PublishProfile=SingleFile
+```
+
+leaves a single self-contained `artifacts/single-file/Workbench.exe`, about 63 MB, that runs on a
+Windows machine with no .NET installed. Copy it anywhere and double-click it; it keeps its
+settings in `%LOCALAPPDATA%\Workbench` rather than beside itself, so it leaves nothing behind in
+the folder you put it in.
+
+Three decisions behind that number are worth knowing before anyone tries to improve it:
+
+- **Self-contained, not framework-dependent.** The framework-dependent build is a 5 MB
+  executable that refuses to start without a matching .NET runtime, which defeats the point of
+  asking for one file.
+- **Not trimmed.** Avalonia finds each view from its view model by name through `Type.GetType` —
+  `ViewLocator` carries a `RequiresUnreferencedCode` attribute saying exactly that — so a trimmer
+  removes the views it cannot see. Publishing still succeeds; the window then comes up reading
+  "Not Found: Workbench.App.Views.WorkItemsView" where the list should be, and only when someone
+  clicks the tab.
+- **The native `.pdb` files are dropped explicitly.** SkiaSharp and HarfBuzz ship debug symbols
+  for their native libraries as package content, so no `DebugType` or `DebugSymbols` setting
+  touches them; they arrive as 105 MB of loose files beside a 63 MB application. The csproj
+  removes them from `ResolvedFileToPublish`, which is the one point late enough to work.
+
+The assembly is named `Workbench` while the project is `Workbench.App`, so the file is
+`Workbench.exe`. An assembly name is also the authority in an `avares://` URI, which is why
+`App.axaml` includes its stylesheet from `avares://Workbench/Styles.axaml`. Renaming one without
+the other compiles cleanly and throws on startup.
+
 ## Where the token lives
 
 Encrypted with Windows DPAPI under your own account, in

@@ -17,3 +17,6 @@ artifacts/
 # that a copy made by hand for debugging cannot be committed by accident.
 *.secret
 connection.json
+
+# Published output
+artifacts/

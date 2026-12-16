@@ -22,7 +22,8 @@ public partial class WorkItemsViewModel(Session session) : ViewModelBase
     [ObservableProperty] public partial WorkItem? Selected { get; set; }
     [ObservableProperty] public partial bool IsBusy { get; set; }
     [ObservableProperty] public partial string? Error { get; set; }
-    [ObservableProperty] public partial string Status { get; set; } = "Not loaded yet.";
+    [ObservableProperty] public partial string Status { get; set; } =
+        "Not connected. Add an organization and a token in Settings.";
 
     // ---- filters ----------------------------------------------------------------------------
 

@@ -11,6 +11,6 @@
 
     <Application.Styles>
         <Fluent2Theme />
-        <StyleInclude Source="avares://Workbench.App/Styles.axaml" />
+        <StyleInclude Source="avares://Workbench/Styles.axaml" />
     </Application.Styles>
 </Application>

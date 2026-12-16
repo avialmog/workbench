@@ -4,10 +4,16 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+
+    <!-- The project is Workbench.App; the thing people run is Workbench.exe. Note that the
+         assembly name is also the authority in an avares:// URI, so App.axaml includes the
+         stylesheet from avares://Workbench/Styles.axaml and not from the project name. Renaming
+         the assembly without changing that URI builds cleanly and throws on startup. -->
+    <AssemblyName>Workbench</AssemblyName>
+    <RootNamespace>Workbench.App</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>
-    <Folder Include="Models\" />
     <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
 
@@ -26,4 +32,20 @@
   <ItemGroup>
     <ProjectReference Include="..\Workbench.Core\Workbench.Core.csproj" />
   </ItemGroup>
+
+  <!--
+    The SkiaSharp and HarfBuzz packages carry .pdb files for their native libraries as content, so
+    they arrive in the publish folder as plain files beside the executable rather than as
+    reference-related output, and no DebugType or DebugSymbols setting touches them. Together they
+    are 105 MB of symbols for libraries nobody is going to debug from here, next to a 66 MB
+    application - and they are three more files in what was asked to be one.
+
+    Dropping them from ResolvedFileToPublish is the only place that works, because by the time
+    that list exists every other switch has already had its say.
+  -->
+  <Target Name="DropNativeSymbolsFromPublish" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
 </Project>
