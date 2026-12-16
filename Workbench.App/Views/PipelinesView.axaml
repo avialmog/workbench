@@ -19,14 +19,14 @@
         <StackPanel Spacing="14">
 
           <StackPanel Spacing="6">
-            <TextBlock Text="Runs to fetch" Classes="label" />
+            <TextBlock Text="{app:Tr pipeRunsToFetch}" Classes="label" />
             <ComboBox HorizontalAlignment="Stretch"
                       ItemsSource="{Binding Counts}"
                       SelectedIndex="{Binding CountIndex}" />
           </StackPanel>
 
           <StackPanel Spacing="6" IsVisible="{Binding Definitions.Count}">
-            <TextBlock Text="Pipeline" Classes="label" />
+            <TextBlock Text="{app:Tr pipePipeline}" Classes="label" />
             <ItemsControl ItemsSource="{Binding Definitions}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:PipelinesViewModel+DefinitionFilter">
@@ -36,7 +36,7 @@
             </ItemsControl>
           </StackPanel>
 
-          <Button Content="Clear filters" HorizontalAlignment="Stretch"
+          <Button Content="{app:Tr pipeClearFilters}" HorizontalAlignment="Stretch"
                   Command="{Binding ClearFiltersCommand}" />
 
         </StackPanel>
@@ -52,7 +52,7 @@
                        IsVisible="{Binding IsBusy}" />
           <!-- Disabled with nothing selected: the command is harmless when there is no
                selection, but a button that can be pressed and does nothing is a bug report. -->
-          <Button Grid.Column="2" Content="Open in browser"
+          <Button Grid.Column="2" Content="{app:Tr pipeOpenInBrowser}"
                   Command="{Binding OpenInBrowserCommand}"
                   IsEnabled="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}" />
         </Grid>
@@ -64,13 +64,13 @@
 
       <Border DockPanel.Dock="Top" Classes="columns">
         <Grid ColumnDefinitions="28,136,*,124,176,84,96,150">
-          <TextBlock Grid.Column="1" Text="Outcome" />
-          <TextBlock Grid.Column="2" Text="Pipeline" />
-          <TextBlock Grid.Column="3" Text="Run" />
-          <TextBlock Grid.Column="4" Text="Branch" />
-          <TextBlock Grid.Column="5" Text="Took" />
-          <TextBlock Grid.Column="6" Text="Queued" />
-          <TextBlock Grid.Column="7" Text="For" />
+          <TextBlock Grid.Column="1" Text="{app:Tr pipeColOutcome}" />
+          <TextBlock Grid.Column="2" Text="{app:Tr pipeColPipeline}" />
+          <TextBlock Grid.Column="3" Text="{app:Tr pipeColRun}" />
+          <TextBlock Grid.Column="4" Text="{app:Tr pipeColBranch}" />
+          <TextBlock Grid.Column="5" Text="{app:Tr pipeColTook}" />
+          <TextBlock Grid.Column="6" Text="{app:Tr pipeColQueued}" />
+          <TextBlock Grid.Column="7" Text="{app:Tr pipeColFor}" />
         </Grid>
       </Border>
 

@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Workbench.App.ViewModels"
+             xmlns:app="using:Workbench.App"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="640"
@@ -11,55 +12,55 @@
     <StackPanel Classes="page" MaxWidth="780" HorizontalAlignment="Left" Spacing="18">
 
       <StackPanel Spacing="6">
-        <TextBlock Text="Work items come from" Classes="h1" />
+        <TextBlock Text="{app:Tr setSourceHeading}" Classes="h1" />
         <ComboBox Width="240" HorizontalAlignment="Left"
                   ItemsSource="{Binding SourceNames}"
                   SelectedIndex="{Binding SourceIndex}" />
         <TextBlock Classes="hint"
-                   Text="Pipelines always come from Azure DevOps, since Jira has none. The two are configured separately, so reading issues from Jira with no Azure organization at all is fine — the Pipelines tab simply says it has nothing to show." />
+                   Text="{app:Tr setSourceHint}" />
       </StackPanel>
 
       <!-- Azure DevOps. Shown whichever tracker is chosen, because this is also where the
            pipelines come from. -->
       <Border Classes="card">
         <StackPanel Spacing="14">
-          <TextBlock Text="Azure DevOps" Classes="h2" />
+          <TextBlock Text="{app:Tr setAzure}" Classes="h2" />
 
           <StackPanel Spacing="6">
-            <TextBlock Text="Server" Classes="label" />
+            <TextBlock Text="{app:Tr setServer}" Classes="label" />
             <TextBox Text="{Binding ServerUrl}" PlaceholderText="https://dev.azure.com" />
             <TextBlock Classes="hint"
-                       Text="Leave as https://dev.azure.com for Azure DevOps Services. For an on-premises server, give the collection's host and path, such as https://tfs.example.local/tfs." />
+                       Text="{app:Tr setServerHint}" />
           </StackPanel>
 
           <Grid ColumnDefinitions="*,16,*">
             <StackPanel Grid.Column="0" Spacing="6">
-              <TextBlock Text="Organization or collection" Classes="label" />
+              <TextBlock Text="{app:Tr setOrganization}" Classes="label" />
               <TextBox Text="{Binding Organization}" PlaceholderText="contoso" />
             </StackPanel>
             <StackPanel Grid.Column="2" Spacing="6">
-              <TextBlock Text="Project" Classes="label" />
+              <TextBlock Text="{app:Tr setProject}" Classes="label" />
               <TextBox Text="{Binding Project}" PlaceholderText="Fabrikam" />
             </StackPanel>
           </Grid>
 
           <StackPanel Spacing="6">
-            <TextBlock Text="Personal access token" Classes="label" />
+            <TextBlock Text="{app:Tr setPat}" Classes="label" />
             <TextBox Text="{Binding AzureTokenEntry}" PasswordChar="•"
-                     PlaceholderText="paste the token here" />
+                     PlaceholderText="{app:Tr setTokenPlaceholder}" />
             <StackPanel Orientation="Horizontal" Spacing="8">
-              <TextBlock Text="Stored:" Classes="hint" />
+              <TextBlock Text="{app:Tr setStored}" Classes="hint" />
               <TextBlock Text="{Binding AzureTokenDescription}" Classes="hint" />
-              <Button Content="forget it" Classes="link" Padding="0"
+              <Button Content="{app:Tr setForgetIt}" Classes="link" Padding="0"
                       Command="{Binding ForgetAzureTokenCommand}"
                       IsVisible="{Binding HasAzureToken}" />
             </StackPanel>
             <TextBlock Classes="hint"
-                       Text="Create one under User settings → Personal access tokens, with Read access to Work Items and to Build. Nothing here writes, so read scopes are enough." />
+                       Text="{app:Tr setPatHint}" />
           </StackPanel>
 
           <StackPanel Spacing="8" IsVisible="{Binding KnownProjects.Count}">
-            <TextBlock Text="Projects in this organization" Classes="label" />
+            <TextBlock Text="{app:Tr setProjectsIn}" Classes="label" />
             <ItemsControl ItemsSource="{Binding KnownProjects}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="x:String">
@@ -77,43 +78,43 @@
            not use Jira is four more things to wonder about. -->
       <Border Classes="card" IsVisible="{Binding UsesJira}">
         <StackPanel Spacing="14">
-          <TextBlock Text="Jira" Classes="h2" />
+          <TextBlock Text="{app:Tr setJira}" Classes="h2" />
 
           <StackPanel Spacing="6">
-            <TextBlock Text="Site" Classes="label" />
+            <TextBlock Text="{app:Tr setSite}" Classes="label" />
             <TextBox Text="{Binding JiraSite}" PlaceholderText="https://fabrikam.atlassian.net" />
           </StackPanel>
 
           <Grid ColumnDefinitions="*,16,*">
             <StackPanel Grid.Column="0" Spacing="6">
-              <TextBlock Text="Your e-mail address" Classes="label" />
+              <TextBlock Text="{app:Tr setYourEmail}" Classes="label" />
               <TextBox Text="{Binding JiraEmail}" PlaceholderText="you@example.com" />
             </StackPanel>
             <StackPanel Grid.Column="2" Spacing="6">
-              <TextBlock Text="Project key" Classes="label" />
+              <TextBlock Text="{app:Tr setProjectKey}" Classes="label" />
               <TextBox Text="{Binding JiraProjectKey}" PlaceholderText="FAB" />
             </StackPanel>
           </Grid>
 
           <StackPanel Spacing="6">
-            <TextBlock Text="API token" Classes="label" />
+            <TextBlock Text="{app:Tr setApiToken}" Classes="label" />
             <TextBox Text="{Binding JiraTokenEntry}" PasswordChar="•"
-                     PlaceholderText="paste the token here" />
+                     PlaceholderText="{app:Tr setTokenPlaceholder}" />
             <StackPanel Orientation="Horizontal" Spacing="8">
-              <TextBlock Text="Stored:" Classes="hint" />
+              <TextBlock Text="{app:Tr setStored}" Classes="hint" />
               <TextBlock Text="{Binding JiraTokenDescription}" Classes="hint" />
-              <Button Content="forget it" Classes="link" Padding="0"
+              <Button Content="{app:Tr setForgetIt}" Classes="link" Padding="0"
                       Command="{Binding ForgetJiraTokenCommand}"
                       IsVisible="{Binding HasJiraToken}" />
             </StackPanel>
             <TextBlock Classes="hint"
-                       Text="Create one at id.atlassian.com under Security → API tokens. Jira authenticates on the pair, so the token only works beside the e-mail address of the account it was made for — which is why the address is asked for here and is kept in the settings file rather than encrypted: one half of a pair is not a secret." />
+                       Text="{app:Tr setJiraHint}" />
           </StackPanel>
         </StackPanel>
       </Border>
 
       <StackPanel Orientation="Horizontal" Spacing="10">
-        <Button Content="Test and save" Classes="accent"
+        <Button Content="{app:Tr setTestAndSave}" Classes="accent"
                 Command="{Binding TestAndSaveCommand}"
                 IsEnabled="{Binding !IsBusy}" />
         <ProgressBar Classes="thin" Width="120" IsIndeterminate="True" VerticalAlignment="Center"
@@ -121,7 +122,7 @@
       </StackPanel>
 
       <TextBlock Classes="hint"
-                 Text="Every connection filled in is checked before anything is saved. Saving first and testing afterwards would leave this machine configured with a credential that does not work, and the next start would fail somewhere less obvious than this page." />
+                 Text="{app:Tr setTestHint}" />
 
       <Border Classes="error" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
         <SelectableTextBlock Text="{Binding Error}" TextWrapping="Wrap" />
@@ -132,7 +133,7 @@
       </Border>
 
       <TextBlock Classes="hint"
-                 Text="Both tokens are encrypted with Windows DPAPI under your account and written to %LOCALAPPDATA%\Workbench. Neither is put in the settings file, neither is written to a log, and this program has no way to display either again — only its length and last four characters." />
+                 Text="{app:Tr setTokensHint}" />
 
     </StackPanel>
   </ScrollViewer>

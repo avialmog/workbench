@@ -37,7 +37,7 @@ public sealed class Session
     {
         JiraClient jira => $"Jira {jira.Connection.ProjectKey}",
         AzureDevOpsClient azure => $"{azure.Connection.Organization} / {azure.Connection.Project}",
-        _ => "not connected",
+        _ => Localization.Strings["headerNotConnected"],
     };
 
     /// <summary>

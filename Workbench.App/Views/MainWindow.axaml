@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Workbench.App.ViewModels"
+        xmlns:app="using:Workbench.App"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="720"
@@ -8,7 +9,8 @@
         x:DataType="vm:MainViewModel"
         Icon="/Assets/avalonia-logo.ico"
         Width="1200" Height="720" MinWidth="860" MinHeight="440"
-        Title="Workbench">
+        Title="Workbench"
+        FlowDirection="{Binding FlowDirection}">
 
   <Design.DataContext>
     <vm:MainViewModel />
@@ -18,7 +20,7 @@
 
     <!-- Header: what this is connected to, and everything that controls refreshing. -->
     <Border DockPanel.Dock="Top" Classes="header">
-      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto,Auto">
 
         <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
           <TextBlock Text="Workbench" Classes="brand" VerticalAlignment="Center" />
@@ -26,13 +28,13 @@
         </StackPanel>
 
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <TextBlock Text="refreshed" Classes="subtle" VerticalAlignment="Center" />
+          <TextBlock Text="{app:Tr headerRefreshed}" Classes="subtle" VerticalAlignment="Center" />
           <TextBlock Text="{Binding LastRefreshLabel}" VerticalAlignment="Center" />
         </StackPanel>
 
-        <CheckBox Grid.Column="3" Content="Auto" Margin="16,0,6,0"
+        <CheckBox Grid.Column="3" Content="{app:Tr headerAuto}" Margin="16,0,6,0"
                   IsChecked="{Binding AutoRefresh}"
-                  ToolTip.Tip="Re-reads the pipeline runs on the interval beside this box. Work items are only re-read when you ask." />
+                  ToolTip.Tip="{app:Tr headerAutoTip}" />
 
         <ComboBox Grid.Column="4" Width="132"
                   ItemsSource="{Binding IntervalNames}"
@@ -42,16 +44,23 @@
         <Button Grid.Column="5" Margin="10,0,0,0" Classes="accent"
                 Command="{Binding RefreshAllCommand}"
                 IsEnabled="{Binding IsConnected}"
-                Content="Refresh both" />
+                Content="{app:Tr headerRefreshBoth}" />
+
+        <!-- The switch says what it will switch *to*, written in that language: a person who
+             cannot read the current one still recognises the word for their own. -->
+        <Button Grid.Column="6" Margin="8,0,0,0"
+                Command="{Binding ToggleLanguageCommand}"
+                ToolTip.Tip="{app:Tr headerLanguageTip}"
+                Content="{app:Tr headerLanguage}" />
       </Grid>
     </Border>
 
     <TabControl SelectedIndex="{Binding SelectedTab}">
-      <TabItem Header="Work items" Content="{Binding WorkItems}" />
+      <TabItem Header="{app:Tr tabWorkItems}" Content="{Binding WorkItems}" />
       <TabItem Content="{Binding Pipelines}">
         <TabItem.Header>
           <StackPanel Orientation="Horizontal" Spacing="8">
-            <TextBlock Text="Pipelines" VerticalAlignment="Center" />
+            <TextBlock Text="{app:Tr tabPipelines}" VerticalAlignment="Center" />
             <!-- The number of runs still going, in the tab itself, because that is the figure
                  worth seeing without switching to the tab. -->
             <Border Classes="pill" IsVisible="{Binding Pipelines.HasRunning}">
@@ -60,7 +69,7 @@
           </StackPanel>
         </TabItem.Header>
       </TabItem>
-      <TabItem Header="Settings" Content="{Binding Settings}" />
+      <TabItem Header="{app:Tr tabSettings}" Content="{Binding Settings}" />
     </TabControl>
 
   </DockPanel>

@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Workbench.App.ViewModels"
+             xmlns:app="using:Workbench.App"
              xmlns:core="using:Workbench.Core"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -17,24 +18,24 @@
         <StackPanel Spacing="14">
 
           <StackPanel Spacing="6">
-            <TextBlock Text="Whose" Classes="label" />
+            <TextBlock Text="{app:Tr workWhose}" Classes="label" />
             <ComboBox HorizontalAlignment="Stretch"
                       ItemsSource="{Binding ScopeNames}"
                       SelectedIndex="{Binding ScopeIndex}" />
           </StackPanel>
 
-          <CheckBox Content="Open items only" IsChecked="{Binding OpenOnly}" />
+          <CheckBox Content="{app:Tr workOpenOnly}" IsChecked="{Binding OpenOnly}" />
 
           <StackPanel Spacing="6">
-            <TextBlock Text="Changed" Classes="label" />
+            <TextBlock Text="{app:Tr workChanged}" Classes="label" />
             <ComboBox HorizontalAlignment="Stretch"
                       ItemsSource="{Binding RecencyNames}"
                       SelectedIndex="{Binding RecencyIndex}" />
           </StackPanel>
 
           <StackPanel Spacing="6">
-            <TextBlock Text="Title contains" Classes="label" />
-            <TextBox PlaceholderText="press Enter to search"
+            <TextBlock Text="{app:Tr workTitleContains}" Classes="label" />
+            <TextBox PlaceholderText="{app:Tr workSearchHint}"
                      Text="{Binding Search}">
               <TextBox.KeyBindings>
                 <KeyBinding Gesture="Enter" Command="{Binding CommitSearchCommand}" />
@@ -43,7 +44,7 @@
           </StackPanel>
 
           <StackPanel Spacing="6" IsVisible="{Binding Types.Count}">
-            <TextBlock Text="Type" Classes="label" />
+            <TextBlock Text="{app:Tr workType}" Classes="label" />
             <ItemsControl ItemsSource="{Binding Types}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:WorkItemsViewModel+TypeFilter">
@@ -53,11 +54,11 @@
             </ItemsControl>
           </StackPanel>
 
-          <Button Content="Clear filters" HorizontalAlignment="Stretch"
+          <Button Content="{app:Tr workClearFilters}" HorizontalAlignment="Stretch"
                   Command="{Binding ClearFiltersCommand}" />
 
           <StackPanel Spacing="4">
-            <TextBlock Text="Query sent" Classes="label" />
+            <TextBlock Text="{app:Tr workQuerySent}" Classes="label" />
             <!-- Shown rather than hidden: when a list is empty the first useful question is what
                  was actually asked, and guessing at it from four controls is worse than reading
                  it. -->
@@ -77,7 +78,7 @@
                        IsVisible="{Binding IsBusy}" />
           <!-- Disabled with nothing selected: the command is harmless when there is no
                selection, but a button that can be pressed and does nothing is a bug report. -->
-          <Button Grid.Column="2" Content="Open in browser"
+          <Button Grid.Column="2" Content="{app:Tr workOpenInBrowser}"
                   Command="{Binding OpenInBrowserCommand}"
                   IsEnabled="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}" />
         </Grid>
@@ -92,13 +93,13 @@
            rest of Avalonia. -->
       <Border DockPanel.Dock="Top" Classes="columns">
         <Grid ColumnDefinitions="92,92,*,112,168,124,104">
-          <TextBlock Grid.Column="0" Text="Type" />
-          <TextBlock Grid.Column="1" Text="ID" />
-          <TextBlock Grid.Column="2" Text="Title" />
-          <TextBlock Grid.Column="3" Text="State" />
-          <TextBlock Grid.Column="4" Text="Assigned to" />
-          <TextBlock Grid.Column="5" Text="Sprint" />
-          <TextBlock Grid.Column="6" Text="Changed" />
+          <TextBlock Grid.Column="0" Text="{app:Tr workColType}" />
+          <TextBlock Grid.Column="1" Text="{app:Tr workColId}" />
+          <TextBlock Grid.Column="2" Text="{app:Tr workColTitle}" />
+          <TextBlock Grid.Column="3" Text="{app:Tr workColState}" />
+          <TextBlock Grid.Column="4" Text="{app:Tr workColAssignedTo}" />
+          <TextBlock Grid.Column="5" Text="{app:Tr workColSprint}" />
+          <TextBlock Grid.Column="6" Text="{app:Tr workColChanged}" />
         </Grid>
       </Border>
 

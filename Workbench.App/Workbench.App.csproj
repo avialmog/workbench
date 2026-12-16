@@ -33,6 +33,12 @@
     <ProjectReference Include="..\Workbench.Core\Workbench.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- So the tests can read both string dictionaries directly and compare them, without the
+         two being public just to be testable. -->
+    <InternalsVisibleTo Include="Workbench.App.Tests" />
+  </ItemGroup>
+
   <!--
     The SkiaSharp and HarfBuzz packages carry .pdb files for their native libraries as content, so
     they arrive in the publish folder as plain files beside the executable rather than as

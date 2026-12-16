@@ -49,6 +49,34 @@ Auto-refresh re-reads the pipeline runs on an interval. It deliberately does not
 items: those change on human time scales, and the query behind them is two round trips plus a
 WIQL evaluation, which is not something to do to a shared server every thirty seconds unasked.
 
+## Hebrew
+
+The window speaks English or Hebrew, switched by the button in the top-left corner without a
+restart. Switching also flips the whole window to right-to-left, because a Hebrew interface laid
+out left-to-right is worse than an English one.
+
+What is **not** translated is as deliberate as what is. Proper names stay in Latin script — Azure
+DevOps, Jira, WIQL, JQL, DPAPI, URLs, and the work-item states and types the server sends back.
+Translating a name is how someone loses the ability to find it in the tracker's own interface, or
+to search the web for an error. What is translated is everything this program says in its own
+voice.
+
+Two things went wrong on the way here, both worth knowing if you touch this code:
+
+- `Localization.Strings` is built in a **static constructor**, not a field initializer. Static
+  field initializers run in the order they are written, and the dictionaries are written below the
+  property — so `= new(English)` captured a null dictionary. Every lookup then threw inside the
+  value converter, Avalonia swallowed it into a binding error, and the window came up with every
+  label blank and no exception anywhere.
+- Replacing a `ComboBox`'s `ItemsSource` **resets its selection to −1**, and the reset is written
+  back through the binding. Re-reading the interval list in the new language therefore emptied the
+  box and left the next array lookup out of range. Each such index is saved and clamped back across
+  the switch.
+
+Both are held down by tests: every English key has a Hebrew one, no key is left untranslated
+except the three that are names on purpose, the `{0}` placeholders match between the two
+languages, and every `{app:Tr key}` written in the XAML actually exists.
+
 ## Getting started
 
 Run the app. It opens on **Settings** when nothing is configured.
@@ -131,6 +159,7 @@ paste into a bug report unread.
 | --- | --- |
 | `Workbench.Core` | Both tracker clients, the query builder, the models, the token store. No UI. |
 | `Workbench.Core.Tests` | 103 tests, no network and no token. |
+| `Workbench.App.Tests` | 7 tests over the two string tables and the XAML that reads them. |
 | `Workbench.App` | The Avalonia window. |
 
 ### On the tests

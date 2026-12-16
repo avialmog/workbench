@@ -64,8 +64,16 @@ public partial class SettingsViewModel : ViewModelBase
 
     public ObservableCollection<string> KnownProjects { get; } = [];
 
-    public string AzureTokenDescription => SecretStore.Describe(SecretStore.AzureToken);
-    public string JiraTokenDescription => SecretStore.Describe(SecretStore.JiraToken);
+    /// <summary>
+    /// "none stored" is this program's phrase and is translated; the "20 characters, ending
+    /// …dddd" form comes from Core, which knows nothing about languages and should not - it is
+    /// a token store, not an interface.
+    /// </summary>
+    public string AzureTokenDescription => Describe(SecretStore.AzureToken);
+    public string JiraTokenDescription => Describe(SecretStore.JiraToken);
+
+    private string Describe(string name) =>
+        SecretStore.Has(name) ? SecretStore.Describe(name) : Text["setNoneStored"];
     public bool HasAzureToken => SecretStore.Has(SecretStore.AzureToken);
     public bool HasJiraToken => SecretStore.Has(SecretStore.JiraToken);
 
@@ -99,7 +107,7 @@ public partial class SettingsViewModel : ViewModelBase
 
             if (!wantAzure && !wantJira)
             {
-                Error = "Fill in at least one tracker.";
+                Error = Text["setErrorNoTrackers"];
                 return;
             }
 
@@ -109,14 +117,14 @@ public partial class SettingsViewModel : ViewModelBase
             {
                 var who = await CheckAzureAsync(azure, azureToken);
                 if (who is null) return;
-                greetings.Add($"Azure DevOps as {who}");
+                greetings.Add(Text.Format("setAsAzure", who));
             }
 
             if (wantJira)
             {
                 var who = await CheckJiraAsync(jira, jiraToken);
                 if (who is null) return;
-                greetings.Add($"Jira as {who}");
+                greetings.Add(Text.Format("setAsJira", who));
             }
 
             if (azureToken.Length > 0) SecretStore.Save(SecretStore.AzureToken, azureToken);
@@ -130,7 +138,7 @@ public partial class SettingsViewModel : ViewModelBase
             NoteTokensChanged();
 
             session.Apply(settings);
-            Confirmation = "Connected to " + string.Join(" and ", greetings) + ".";
+            Confirmation = Text.Format("setConnectedTo", string.Join(" + ", greetings));
         }
         catch (TrackerException error)
         {
@@ -147,14 +155,13 @@ public partial class SettingsViewModel : ViewModelBase
     {
         if (token.Length == 0)
         {
-            Error = "An Azure DevOps personal access token is needed. Create one under User " +
-                    "settings → Personal access tokens, with read access to Work Items and Build.";
+            Error = Text["setErrorNoAzureToken"];
             return null;
         }
 
         if (!connection.IsConfigured)
         {
-            Error = "Fill in the Azure DevOps organization, project and server address.";
+            Error = Text["setErrorAzureIncomplete"];
             return null;
         }
 
@@ -171,8 +178,7 @@ public partial class SettingsViewModel : ViewModelBase
 
         if (!projects.Any(p => string.Equals(p.Name, connection.Project, StringComparison.OrdinalIgnoreCase)))
         {
-            Error = $"Signed in to Azure DevOps as {who}, but “{connection.Project}” is not " +
-                    $"a project in {connection.Organization}. Pick one from the list below.";
+            Error = Text.Format("setErrorWrongProject", who, connection.Project, connection.Organization);
             return null;
         }
 
@@ -183,14 +189,13 @@ public partial class SettingsViewModel : ViewModelBase
     {
         if (token.Length == 0)
         {
-            Error = "A Jira API token is needed. Create one at id.atlassian.com under Security " +
-                    "→ API tokens, and use it with the e-mail address of the same account.";
+            Error = Text["setErrorNoJiraToken"];
             return null;
         }
 
         if (!connection.IsConfigured)
         {
-            Error = "Fill in the Jira site, your e-mail address and the project key.";
+            Error = Text["setErrorJiraIncomplete"];
             return null;
         }
 
@@ -203,9 +208,7 @@ public partial class SettingsViewModel : ViewModelBase
         var types = await client.ListTypesAsync();
         if (types.Count == 0)
         {
-            Error = $"Signed in to Jira as {who}, but project “{connection.ProjectKey}” " +
-                    "has no issue types visible to this account. Check the key, which is the " +
-                    "short prefix on the issues themselves, such as FAB in FAB-412.";
+            Error = Text.Format("setErrorWrongKey", who, connection.ProjectKey);
             return null;
         }
 
@@ -231,7 +234,7 @@ public partial class SettingsViewModel : ViewModelBase
         JiraTokenEntry = "";
         NoteTokensChanged();
         session.Apply(SecretStore.LoadSettings());
-        Confirmation = $"The stored {label} token has been deleted from this machine.";
+        Confirmation = Text.Format("setForgotten", label);
         Error = null;
     }
 
@@ -245,4 +248,15 @@ public partial class SettingsViewModel : ViewModelBase
 
     [RelayCommand]
     private void UseProject(string name) => Project = name;
+
+    protected override void OnLanguageChanged()
+    {
+        base.OnLanguageChanged();
+        NoteTokensChanged();
+        // An error or a confirmation written in the old language is not re-translated: it
+        // describes something that already happened, and re-rendering it would mean keeping the
+        // arguments of every message ever shown. It is cleared instead, which is honest.
+        Error = null;
+        Confirmation = null;
+    }
 }

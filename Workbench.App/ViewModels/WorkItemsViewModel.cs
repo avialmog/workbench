@@ -23,27 +23,36 @@ public partial class WorkItemsViewModel(Session session) : ViewModelBase
     [ObservableProperty] public partial bool IsBusy { get; set; }
     [ObservableProperty] public partial string? Error { get; set; }
     [ObservableProperty] public partial string Status { get; set; } =
-        "Not connected. Add an organization and a token in Settings.";
+        Localization.Strings["workStatusNotConnected"];
 
     // ---- filters ----------------------------------------------------------------------------
 
-    public string[] ScopeNames { get; } = ["Assigned to me", "Opened by me", "Everyone"];
+    public string[] ScopeNames =>
+        [Text["scopeAssignedToMe"], Text["scopeOpenedByMe"], Text["scopeEveryone"]];
 
     [ObservableProperty] public partial int ScopeIndex { get; set; }
     [ObservableProperty] public partial bool OpenOnly { get; set; } = true;
     [ObservableProperty] public partial string Search { get; set; } = "";
 
-    public string[] RecencyNames { get; } = ["Any time", "Last 7 days", "Last 30 days", "Last 90 days"];
+    public string[] RecencyNames =>
+        [Text["recencyAny"], Text["recency7"], Text["recency30"], Text["recency90"]];
     private static readonly int?[] RecencyDays = [null, 7, 30, 90];
 
     [ObservableProperty] public partial int RecencyIndex { get; set; }
 
+    /// <summary>
+    /// Clamped, because replacing a ComboBox's items resets its selection to -1 and writes that
+    /// back here - which happens every time the language changes, and would otherwise be an
+    /// index out of range on the very next query rather than a visible mistake.
+    /// </summary>
+    private static int Clamp(int index, int length) => Math.Clamp(index, 0, length - 1);
+
     public WorkItemQuery Query => new()
     {
-        Scope = (WorkItemScope)ScopeIndex,
+        Scope = (WorkItemScope)Clamp(ScopeIndex, ScopeNames.Length),
         OpenOnly = OpenOnly,
         TitleContains = Search,
-        ChangedWithinDays = RecencyDays[RecencyIndex],
+        ChangedWithinDays = RecencyDays[Clamp(RecencyIndex, RecencyDays.Length)],
         Types = [.. Types.Where(t => t.Selected).Select(t => t.Name)],
     };
 
@@ -84,9 +93,9 @@ public partial class WorkItemsViewModel(Session session) : ViewModelBase
     {
         if (session.WorkItems is not { } client)
         {
-            Status = session.Settings.WorkItemSource == WorkItemSourceKind.Jira
-                ? "Jira is not configured. Add the site, your e-mail and an API token in Settings."
-                : "Not connected. Add an organization and a token in Settings.";
+            Status = Text[session.Settings.WorkItemSource == WorkItemSourceKind.Jira
+                ? "workStatusJiraNotConfigured"
+                : "workStatusNotConnected"];
             Items.Clear();
             return;
         }
@@ -115,10 +124,10 @@ public partial class WorkItemsViewModel(Session session) : ViewModelBase
 
             Status = items.Count switch
             {
-                0 => "Nothing matches these filters.",
-                400 => "First 400 matches, newest first.",
-                1 => "1 work item.",
-                var n => $"{n} work items.",
+                0 => Text["workStatusNone"],
+                400 => Text.Format("workStatusCapped", 400),
+                1 => Text["workStatusOne"],
+                var n => Text.Format("workStatusMany", n),
             };
         }
         catch (OperationCanceledException)
@@ -128,7 +137,7 @@ public partial class WorkItemsViewModel(Session session) : ViewModelBase
         catch (TrackerException error)
         {
             Error = error.Message;
-            Status = "Could not load work items.";
+            Status = Text["workStatusFailed"];
         }
         finally
         {
@@ -176,8 +185,27 @@ public partial class WorkItemsViewModel(Session session) : ViewModelBase
         Types.Clear();
         OnPropertyChanged(nameof(QueryText));
         OnPropertyChanged(nameof(SourceName));
-        Status = session.HasWorkItems ? "Loading…" : "Not connected.";
+        Status = Text[session.HasWorkItems ? "workStatusLoading" : "workStatusNotConnected"];
         if (session.HasWorkItems) _ = LoadAsync();
+    }
+
+    /// <summary>
+    /// The filter lists and the status line were all built in the old language, so they are
+    /// rebuilt rather than left to the next load - which may never come, since nothing about
+    /// switching language asks the server anything.
+    /// </summary>
+    protected override void OnLanguageChanged()
+    {
+        base.OnLanguageChanged();
+        var scope = ScopeIndex;
+        var recency = RecencyIndex;
+        OnPropertyChanged(nameof(ScopeNames));
+        OnPropertyChanged(nameof(RecencyNames));
+        ScopeIndex = Clamp(scope, ScopeNames.Length);
+        RecencyIndex = Clamp(recency, RecencyNames.Length);
+
+        OnPropertyChanged(nameof(QueryText));
+        if (!session.HasWorkItems) Status = Text["workStatusNotConnected"];
     }
 
     /// <summary>One checkable work item type in the filter list.</summary>

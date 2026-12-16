@@ -20,7 +20,7 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
     [ObservableProperty] public partial bool IsBusy { get; set; }
     [ObservableProperty] public partial string? Error { get; set; }
     [ObservableProperty] public partial string Status { get; set; } =
-        "Not connected. Add an organization and a token in Settings.";
+        Localization.Strings["pipeStatusNotConnected"];
 
     public int[] Counts { get; } = [25, 50, 100, 200];
 
@@ -60,7 +60,7 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
         {
             // Said plainly, because reading work items from Jira and leaving Azure DevOps
             // unconfigured is a perfectly reasonable thing to have done.
-            Status = "Pipelines come from Azure DevOps. Add an organization and a token in Settings.";
+            Status = Text["pipeStatusNotConnected"];
             Runs.Clear();
             return;
         }
@@ -78,7 +78,7 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
             if (Definitions.Count == 0) await LoadDefinitionsAsync(client, token);
 
             var chosen = Definitions.Where(d => d.Selected).Select(d => d.Id).ToArray();
-            var runs = await client.GetRunsAsync(Counts[CountIndex], chosen, token);
+            var runs = await client.GetRunsAsync(Counts[Math.Clamp(CountIndex, 0, Counts.Length - 1)], chosen, token);
             if (token.IsCancellationRequested) return;
 
             // The selection is restored by run id rather than by row, because every row object is
@@ -96,8 +96,8 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
             FailedCount = runs.Count(r => r.Outcome is RunOutcome.Failed);
 
             Status = runs.Count == 0
-                ? "No runs match."
-                : $"{runs.Count} runs · {RunningCount} in flight · {FailedCount} failed";
+                ? Text["pipeStatusNone"]
+                : Text.Format("pipeStatusSummary", runs.Count, RunningCount, FailedCount);
         }
         catch (OperationCanceledException)
         {
@@ -105,7 +105,7 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
         catch (TrackerException error)
         {
             Error = error.Message;
-            Status = "Could not load runs.";
+            Status = Text["pipeStatusFailed"];
         }
         finally
         {
@@ -159,8 +159,17 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
         Definitions.Clear();
         RunningCount = 0;
         FailedCount = 0;
-        Status = session.HasPipelines ? "Loading…" : "Not connected.";
+        Status = Text[session.HasPipelines ? "pipeStatusLoading" : "pipeStatusNotConnected"];
         if (session.HasPipelines) _ = LoadAsync();
+    }
+
+    protected override void OnLanguageChanged()
+    {
+        base.OnLanguageChanged();
+        if (!session.HasPipelines) Status = Text["pipeStatusNotConnected"];
+        // Each row renders its own outcome and duration, and a record cannot be told that the
+        // language changed, so every row is asked to re-read.
+        foreach (var row in Runs) row.Retranslate();
     }
 
     /// <summary>
@@ -171,12 +180,14 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
     {
         public PipelineRun Run { get; } = run;
 
+        private static Strings Text => Localization.Strings;
+
         public string Elapsed => Run.Duration(DateTimeOffset.UtcNow) switch
         {
             null => "",
-            { TotalHours: >= 1 } span => $"{(int)span.TotalHours}h {span.Minutes:00}m",
-            { TotalMinutes: >= 1 } span => $"{(int)span.TotalMinutes}m {span.Seconds:00}s",
-            var span => $"{span.Value.Seconds}s",
+            { TotalHours: >= 1 } span => Text.Format("pipeElapsedHours", (int)span.TotalHours, span.Minutes),
+            { TotalMinutes: >= 1 } span => Text.Format("pipeElapsedMinutes", (int)span.TotalMinutes, span.Seconds),
+            var span => Text.Format("pipeElapsedSeconds", span!.Value.Seconds),
         };
 
         public string Queued => Run.QueuedAt is { } at ? at.ToLocalTime().ToString("ddd HH:mm") : "";
@@ -198,18 +209,26 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
         /// </summary>
         public string OutcomeText => Run.Outcome switch
         {
-            RunOutcome.Succeeded => "Succeeded",
-            RunOutcome.PartiallySucceeded => "Partly succeeded",
-            RunOutcome.Failed => "Failed",
-            RunOutcome.Canceled => "Canceled",
-            RunOutcome.Running => "Running",
-            RunOutcome.Waiting => "Waiting",
+            RunOutcome.Succeeded => Text["outcomeSucceeded"],
+            RunOutcome.PartiallySucceeded => Text["outcomePartly"],
+            RunOutcome.Failed => Text["outcomeFailed"],
+            RunOutcome.Canceled => Text["outcomeCanceled"],
+            RunOutcome.Running => Text["outcomeRunning"],
+            RunOutcome.Waiting => Text["outcomeWaiting"],
+            // The server's own word, left as it came: inventing a Hebrew rendering of a status
+            // nobody has seen before would be guessing twice over.
             _ => string.IsNullOrEmpty(Run.RawResult)
-                ? $"Status “{Run.RawStatus}”"
-                : $"Result “{Run.RawResult}”",
+                ? Text.Format("outcomeUnknownStatus", Run.RawStatus)
+                : Text.Format("outcomeUnknownResult", Run.RawResult),
         };
 
         public void Retime() => OnPropertyChanged(nameof(Elapsed));
+
+        public void Retranslate()
+        {
+            OnPropertyChanged(nameof(Elapsed));
+            OnPropertyChanged(nameof(OutcomeText));
+        }
     }
 
     public sealed partial class DefinitionFilter(PipelineDefinition definition, PipelinesViewModel owner)

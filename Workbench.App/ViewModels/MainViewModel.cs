@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -45,12 +46,26 @@ public partial class MainViewModel : ViewModelBase
     [ObservableProperty] public partial bool AutoRefresh { get; set; } = true;
     [ObservableProperty] public partial string LastRefreshLabel { get; set; } = "never";
 
-    public string[] IntervalNames { get; } = ["30 seconds", "1 minute", "5 minutes", "15 minutes"];
+    // Rebuilt rather than stored, so the list re-reads when the language changes. A ComboBox
+    // bound to a fixed array would keep the old language's words until the window was reopened.
+    public string[] IntervalNames =>
+        [Text["interval30s"], Text["interval1m"], Text["interval5m"], Text["interval15m"]];
+
     private static readonly int[] IntervalSeconds = [30, 60, 300, 900];
 
     [ObservableProperty] public partial int IntervalIndex { get; set; } = 1;
 
     public bool IsConnected => session.HasWorkItems || session.HasPipelines;
+
+    /// <summary>
+    /// Right to left in Hebrew. Set on the window, so it reaches every panel inside it: the
+    /// sidebars move to the right, the columns reverse, and the scroll bar changes sides.
+    /// </summary>
+    public FlowDirection FlowDirection => Localization.FlowDirection;
+
+    [RelayCommand]
+    private void ToggleLanguage() =>
+        Localization.Use(Localization.Current == Language.Hebrew ? Language.English : Language.Hebrew);
 
     /// <summary>What the header says we are looking at - the work item tracker, since that is
     /// the one that can differ from the obvious answer.</summary>
@@ -64,13 +79,13 @@ public partial class MainViewModel : ViewModelBase
 
         var since = DateTimeOffset.UtcNow - lastRefresh;
         LastRefreshLabel = lastRefresh == DateTimeOffset.MinValue
-            ? "never"
+            ? Text["headerNever"]
             : since.TotalSeconds < 60
-                ? $"{(int)since.TotalSeconds}s ago"
-                : $"{(int)since.TotalMinutes}m ago";
+                ? Text.Format("headerSecondsAgo", (int)since.TotalSeconds)
+                : Text.Format("headerMinutesAgo", (int)since.TotalMinutes);
 
         if (!AutoRefresh || !session.HasPipelines) return;
-        if (since.TotalSeconds < IntervalSeconds[IntervalIndex]) return;
+        if (since.TotalSeconds < IntervalSeconds[Clamp(IntervalIndex, IntervalSeconds.Length)]) return;
 
         // Only the pipelines list refreshes on the timer. Work items change on human time scales,
         // and a query against them is two round trips plus a WIQL evaluation - not something to
@@ -95,4 +110,29 @@ public partial class MainViewModel : ViewModelBase
     /// startup choice and any later jump have to agree about which tab that is.
     /// </summary>
     private const int SettingsTab = 2;
+
+    /// <summary>
+    /// Replacing a ComboBox's ItemsSource resets its selection, and the reset is written back
+    /// through the binding - so the index this program holds becomes -1 the moment the interval
+    /// list is re-read in the new language. The box then shows nothing and the next array lookup
+    /// is out of range. The index is therefore put back after the list is raised, and every
+    /// lookup clamps, because a selection of -1 is reachable and should not crash a window.
+    /// </summary>
+    private static int Clamp(int index, int length) => Math.Clamp(index, 0, length - 1);
+
+    protected override void OnLanguageChanged()
+    {
+        base.OnLanguageChanged();
+        OnPropertyChanged(nameof(FlowDirection));
+        OnPropertyChanged(nameof(ConnectionLabel));
+
+        var interval = IntervalIndex;
+        OnPropertyChanged(nameof(IntervalNames));
+        IntervalIndex = Clamp(interval, IntervalNames.Length);
+
+        // The refresh label was written in the old language and sits in a field; the next tick
+        // would rewrite it, but a second of stale text on a visibly reloading window is the kind
+        // of thing people notice and do not report.
+        OnTick(this, EventArgs.Empty);
+    }
 }
