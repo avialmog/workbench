@@ -1,0 +1,39 @@
+<Project>
+
+  <!--
+    The target framework and the language version for every project here, in one place, because
+    on this project the two are not the pair you would expect and the reason needs to be written
+    down once rather than guessed at four times.
+
+    net8.0 is a deliberate choice rather than the natural one. It is worth knowing that .NET 8
+    left support on 10 November 2026, so it receives no further security patches. The thing that
+    makes that bearable here is the single-file publish: Workbench.exe is self-contained and
+    carries its own runtime, so no machine needs .NET 8 installed and the runtime that ships is
+    the one this repository pins. Moving back to net10.0 is a one-line change below.
+
+    LangVersion has to be stated, and "preview" is not a careless choice - 13.0 was tried first
+    and does not work. Targeting net8.0 selects C# 12 by default, and the view models are written
+    with [ObservableProperty] on partial properties, which is C# 13 and the shape
+    CommunityToolkit.Mvvm 8.4 wants. Setting 13.0 gets past the parser (CS8703 goes away) but the
+    toolkit's source generator still emits nothing, so every property then fails CS9248, "must
+    have an implementation part": that generator gates its partial-property support on the
+    language being Preview rather than on a version number. On net10.0 the default language
+    satisfied it and none of this was visible.
+
+    The compiler comes from the installed SDK rather than from the target framework, so a newer
+    language on an older framework is fine as long as the feature needs no runtime support, which
+    partial properties do not - they are resolved entirely at compile time.
+
+    The cost is that "preview" is not pinned: it means whatever the installed SDK calls preview,
+    so a future SDK could change what this project compiles as. The way off it is to rewrite the
+    view models in the older field-based form - [ObservableProperty] private bool isBusy; - which
+    the toolkit supports on C# 12 with no preview language at all. That is a mechanical change to
+    about thirty properties and nobody has needed it yet.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>preview</LangVersion>
+  </PropertyGroup>
+
+</Project>

@@ -6,8 +6,22 @@ A desktop window onto your work: the items assigned to you and the pipeline runs
 two lists that refresh themselves. Work items come from **Azure DevOps or Jira**, whichever you
 pick; pipelines come from Azure DevOps, since Jira has none.
 
-Built with .NET 10 and [Avalonia](https://avaloniaui.net) — a native window, no browser engine
+Built with .NET 8 and [Avalonia](https://avaloniaui.net) — a native window, no browser engine
 bundled, cross-platform except for the token store, which is Windows DPAPI.
+
+> **On the target framework.** This targets **net8.0**, which left Microsoft's support on
+> 10 November 2026 and gets no further security patches. It is pinned there deliberately. What
+> makes it defensible is that the shipped artifact is self-contained: `Workbench.exe` carries its
+> own runtime, so no machine needs .NET installed and the runtime that ships is the one this
+> repository pins rather than whatever a user happens to have. Both the framework and the
+> language version live in [`Directory.Build.props`](Directory.Build.props), with the reasoning;
+> moving back to `net10.0` is a one-line change there.
+>
+> One consequence worth knowing before you edit a view model: `LangVersion` is `preview`, not a
+> number. `[ObservableProperty]` on a partial property is C# 13, and CommunityToolkit.Mvvm's
+> generator gates that support on the language being *preview* rather than on a version — with
+> `13.0` the code parses and the generator then emits nothing, so every property fails CS9248.
+> The props file spells this out and names the way off it.
 
 ![work items, dark](docs/work-items-dark.png)
 
@@ -175,6 +189,7 @@ paste into a bug report unread.
 | `Workbench.Core.Tests` | 106 tests, no network and no token. |
 | `Workbench.App.Tests` | 8 tests over the two string tables and the XAML that reads them. |
 | `Workbench.App` | The Avalonia window. |
+| `Directory.Build.props` | The target framework and language version for all four, and why they are what they are. |
 
 ### On the tests
 
