@@ -23,6 +23,7 @@ public partial class SettingsViewModel : ViewModelBase
         JiraSite = stored.Jira.SiteUrl;
         JiraEmail = stored.Jira.Email;
         JiraProjectKey = stored.Jira.ProjectKey;
+        JiraTokenKindIndex = (int)stored.Jira.TokenKind;
         SourceIndex = (int)stored.WorkItemSource;
     }
 
@@ -55,6 +56,25 @@ public partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] public partial string JiraEmail { get; set; }
     [ObservableProperty] public partial string JiraProjectKey { get; set; }
     [ObservableProperty] public partial string JiraTokenEntry { get; set; } = "";
+
+    /// <summary>
+    /// Which kind of token the Jira box holds, asked for rather than guessed because the two are
+    /// both opaque strings and the wrong guess fails as a 401 blaming the credential.
+    /// </summary>
+    [ObservableProperty] public partial int JiraTokenKindIndex { get; set; }
+
+    /// <summary>
+    /// Built fresh on each read rather than stored, so it follows the language like every other
+    /// list on this page.
+    /// </summary>
+    public string[] JiraTokenKindNames =>
+        [Text["setJiraTokenPlain"], Text["setJiraTokenScoped"]];
+
+    public bool UsesScopedJiraToken =>
+        JiraTokenKindIndex == (int)JiraTokenKind.ScopedApiToken;
+
+    partial void OnJiraTokenKindIndexChanged(int value) =>
+        OnPropertyChanged(nameof(UsesScopedJiraToken));
 
     // ---- what the page reports --------------------------------------------------------------
 
@@ -94,7 +114,8 @@ public partial class SettingsViewModel : ViewModelBase
         try
         {
             var azure = new Connection(Organization.Trim(), Project.Trim(), ServerUrl.Trim());
-            var jira = new JiraConnection(JiraSite.Trim(), JiraEmail.Trim(), JiraProjectKey.Trim());
+            var jira = new JiraConnection(JiraSite.Trim(), JiraEmail.Trim(), JiraProjectKey.Trim(),
+                (JiraTokenKind)Math.Clamp(JiraTokenKindIndex, 0, 1));
             var source = (WorkItemSourceKind)SourceIndex;
 
             var azureToken = Pick(AzureTokenEntry, SecretStore.AzureToken);
@@ -253,6 +274,15 @@ public partial class SettingsViewModel : ViewModelBase
     {
         base.OnLanguageChanged();
         NoteTokensChanged();
+
+        // The token-kind names are translated, so raising them replaces the ComboBox's
+        // ItemsSource - which resets its selection to -1 and writes that back through the
+        // binding. The index is therefore put back after the list is raised, the same as the
+        // interval and filter lists elsewhere.
+        var tokenKind = JiraTokenKindIndex;
+        OnPropertyChanged(nameof(JiraTokenKindNames));
+        JiraTokenKindIndex = Math.Clamp(tokenKind, 0, JiraTokenKindNames.Length - 1);
+
         // An error or a confirmation written in the old language is not re-translated: it
         // describes something that already happened, and re-rendering it would mean keeping the
         // arguments of every message ever shown. It is cleared instead, which is honest.

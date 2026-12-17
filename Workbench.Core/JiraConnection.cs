@@ -18,7 +18,15 @@ namespace Workbench.Core;
 /// e-mail:token; a token on its own, or with the wrong address beside it, is a 401.
 /// </param>
 /// <param name="ProjectKey">The project key, such as FAB. Case matters to JQL.</param>
-public sealed record JiraConnection(string SiteUrl, string Email, string ProjectKey)
+/// <param name="TokenKind">
+/// Which of Atlassian's two kinds of API token this site is read with. The difference is not a
+/// preference: it changes the address every call goes to. See <see cref="JiraTokenKind"/>.
+/// </param>
+public sealed record JiraConnection(
+    string SiteUrl,
+    string Email,
+    string ProjectKey,
+    JiraTokenKind TokenKind = JiraTokenKind.ApiToken)
 {
     /// <summary>
     /// Version 3 of the Jira Cloud REST API. Version 2 still answers, and the difference that
@@ -34,6 +42,8 @@ public sealed record JiraConnection(string SiteUrl, string Email, string Project
         Uri.TryCreate(SiteUrl, UriKind.Absolute, out _);
 
     /// <summary>
+    /// The API root for an unscoped token: the site's own domain.
+    ///
     /// Not serialized, and the attribute is load-bearing rather than tidy. The settings file is
     /// written by serializing this record, and a serializer walks every public property - so with
     /// no site configured this one evaluated `new Uri("/rest/api/3/")`, which throws. Saving
@@ -41,12 +51,34 @@ public sealed record JiraConnection(string SiteUrl, string Email, string Project
     /// which is the ordinary case. Derived values are recomputed on load in any event.
     /// </summary>
     [JsonIgnore]
-    public Uri ApiRoot => new($"{SiteUrl.TrimEnd('/')}/rest/api/{ApiVersion}/");
+    public Uri SiteApiRoot => new($"{SiteUrl.TrimEnd('/')}/rest/api/{ApiVersion}/");
+
+    /// <summary>
+    /// The API root for a token with scopes: Atlassian's gateway, addressed by cloud id.
+    ///
+    /// A scoped token is rejected on the site's own domain, which is the single most common
+    /// reason one of them returns 401 - the token is fine and the address is wrong. The cloud id
+    /// is not the organization id and cannot be guessed from the site name; it is read from
+    /// <see cref="TenantInfoUrl"/>.
+    /// </summary>
+    public static Uri GatewayApiRoot(string cloudId) =>
+        new($"https://api.atlassian.com/ex/jira/{Uri.EscapeDataString(cloudId)}/rest/api/{ApiVersion}/");
+
+    /// <summary>
+    /// Where the site says what its cloud id is. Needs no credential - it is the same answer a
+    /// browser gets - which is why the id is looked up rather than stored in the settings file.
+    /// </summary>
+    [JsonIgnore]
+    public Uri TenantInfoUrl => new($"{SiteUrl.TrimEnd('/')}/_edge/tenant_info");
 
     /// <summary>
     /// The browser address of one issue, by its key. As with Azure DevOps this is not the API
     /// address, and building it from the API root opens a page that does not exist.
     /// </summary>
+    /// <remarks>
+    /// This stays on the site's domain for both kinds of token. The gateway address is for the
+    /// API only; sending a person there opens a page that does not exist.
+    /// </remarks>
     public Uri IssuePage(string key) =>
         new($"{SiteUrl.TrimEnd('/')}/browse/{Uri.EscapeDataString(key)}");
 }

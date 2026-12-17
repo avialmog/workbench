@@ -289,7 +289,11 @@ public class JiraReadingTests
 
         var error = await Assert.ThrowsAsync<TrackerException>(() => stub.Jira().WhoAmIAsync());
 
-        Assert.Equal("401: the e-mail address and API token were not accepted.", error.Message);
+        // The message leads with what happened. A hint about Atlassian's two kinds of token now
+        // follows it, which is why this is a prefix rather than the whole string - that hint is
+        // covered on its own in JiraScopedTokenTests.
+        Assert.StartsWith("401: the e-mail address and API token were not accepted.", error.Message,
+            StringComparison.Ordinal);
     }
 
     [Fact]
@@ -325,7 +329,7 @@ public class JiraConnectionTests
     {
         var connection = new JiraConnection("https://fabrikam.atlassian.net", "dana@fabrikam.example", "FAB");
 
-        Assert.Equal("https://fabrikam.atlassian.net/rest/api/3/", connection.ApiRoot.AbsoluteUri);
+        Assert.Equal("https://fabrikam.atlassian.net/rest/api/3/", connection.SiteApiRoot.AbsoluteUri);
         Assert.Equal("https://fabrikam.atlassian.net/browse/FAB-412",
             connection.IssuePage("FAB-412").AbsoluteUri);
     }
@@ -334,7 +338,7 @@ public class JiraConnectionTests
     public void ATrailingSlashOnTheSiteDoesNotDoubleUp()
     {
         Assert.Equal("https://fabrikam.atlassian.net/rest/api/3/",
-            new JiraConnection("https://fabrikam.atlassian.net/", "d@e.example", "FAB").ApiRoot.AbsoluteUri);
+            new JiraConnection("https://fabrikam.atlassian.net/", "d@e.example", "FAB").SiteApiRoot.AbsoluteUri);
     }
 
     [Theory]

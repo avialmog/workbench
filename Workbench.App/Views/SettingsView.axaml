@@ -97,6 +97,16 @@
           </Grid>
 
           <StackPanel Spacing="6">
+            <TextBlock Text="{app:Tr setJiraTokenKind}" Classes="label" />
+            <ComboBox HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding JiraTokenKindNames}"
+                      SelectedIndex="{Binding JiraTokenKindIndex}" />
+            <TextBlock Classes="hint" Text="{app:Tr setJiraTokenKindHint}" />
+            <TextBlock Classes="hint" Text="{app:Tr setJiraScopesHint}"
+                       IsVisible="{Binding UsesScopedJiraToken}" />
+          </StackPanel>
+
+          <StackPanel Spacing="6">
             <TextBlock Text="{app:Tr setApiToken}" Classes="label" />
             <TextBox Text="{Binding JiraTokenEntry}" PasswordChar="•"
                      PlaceholderText="{app:Tr setTokenPlaceholder}" />

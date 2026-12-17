@@ -119,6 +119,31 @@ the e-mail address of the account it was made for — which is why the address i
 why a token with the wrong address beside it gives a 401 that looks exactly like a wrong token.
 The project key is the short prefix on the issues themselves: `FAB` in `FAB-412`.
 
+Atlassian issues **two kinds of API token**, and the settings page asks which one you have
+because the difference is an address rather than a permission:
+
+| | API token | API token with scopes |
+| --- | --- | --- |
+| Made with | **Create API token** | **Create API token with scopes** |
+| Calls go to | the site itself, `https://you.atlassian.net/rest/api/3/` | Atlassian's gateway, `https://api.atlassian.com/ex/jira/{cloudId}/rest/api/3/` |
+| Carries | the account's own permissions | only the scopes granted, and they cannot be added later |
+| Service accounts | cannot create one | this is the only kind they can create |
+
+A scoped token is **refused outright on the site's own domain**, and the refusal is a 401 — which
+reads exactly like a mistyped token. That one fact is the reason this is a visible setting rather
+than something guessed at: both tokens are opaque strings and nothing about them says which is
+which. Pick the wrong one and the error blames your credential when your credential is fine.
+
+Nothing extra has to be looked up for the scoped kind. The gateway is addressed by a *cloud id*,
+which the program reads from `https://you.atlassian.net/_edge/tenant_info` on the first call and
+reuses thereafter — that endpoint needs no credential and answers a plain browser. The cloud id
+is deliberately not written to the settings file, since it is derived and a stale copy is worse
+than a lookup.
+
+The browser address stays on the site for both kinds. The gateway is for the API only; sending a
+person there opens a page that does not exist, so **Open in browser** does not follow the API
+root.
+
 You can configure both. Pipelines will use the Azure DevOps connection whichever tracker the work
 items come from.
 
@@ -186,7 +211,7 @@ paste into a bug report unread.
 | Project | What is in it |
 | --- | --- |
 | `Workbench.Core` | Both tracker clients, the query builder, the models, the token store. No UI. |
-| `Workbench.Core.Tests` | 106 tests, no network and no token. |
+| `Workbench.Core.Tests` | 116 tests, no network and no token. |
 | `Workbench.App.Tests` | 8 tests over the two string tables and the XAML that reads them. |
 | `Workbench.App` | The Avalonia window. |
 | `Directory.Build.props` | The target framework and language version for all four, and why they are what they are. |

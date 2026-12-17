@@ -39,7 +39,7 @@ public class SettingsSerializationTests
         foreach (var derived in new[]
                  {
                      nameof(Connection.ProjectRoot), nameof(Connection.OrganizationRoot),
-                     nameof(Connection.IsConfigured), nameof(JiraConnection.ApiRoot),
+                     nameof(Connection.IsConfigured), nameof(JiraConnection.SiteApiRoot), nameof(JiraConnection.TenantInfoUrl),
                      nameof(Settings.WorkItemsConfigured), nameof(Settings.PipelinesConfigured),
                  })
             Assert.DoesNotContain(derived, json, StringComparison.OrdinalIgnoreCase);

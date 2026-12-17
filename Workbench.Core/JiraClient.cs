@@ -26,6 +26,52 @@ public sealed class JiraClient(HttpClient http, JiraConnection connection) : IWo
 
     public JiraConnection Connection { get; } = connection;
 
+    /// <summary>
+    /// The resolved API root, once known. Null until the first call for a scoped token, because
+    /// finding it costs a round trip that an unscoped token never needs to pay.
+    /// </summary>
+    private Uri? apiRoot;
+
+    /// <summary>
+    /// Where this client's calls go.
+    ///
+    /// For an unscoped token that is the site's own domain and is known without asking anyone.
+    /// For a token with scopes it is Atlassian's gateway, addressed by a cloud id that only the
+    /// site can tell us - so the first call resolves it and every later call reuses the answer.
+    /// The lookup is not locked: two calls racing here both get the same id from the same place
+    /// and the second simply overwrites the first with an equal value, which is cheaper than
+    /// serialising every request behind a semaphore for a value that never changes.
+    /// </summary>
+    private async Task<Uri> RootAsync(CancellationToken ct)
+    {
+        if (Connection.TokenKind == JiraTokenKind.ApiToken) return Connection.SiteApiRoot;
+        if (apiRoot is not null) return apiRoot;
+
+        return apiRoot = JiraConnection.GatewayApiRoot(await ReadCloudIdAsync(ct));
+    }
+
+    /// <summary>
+    /// Asks the site for its cloud id.
+    ///
+    /// This is the one call that goes to the site's domain when a scoped token is in use, and it
+    /// is also the one call that needs no credential: _edge/tenant_info answers a plain browser.
+    /// The client's Authorization header rides along because it is set on the HttpClient rather
+    /// than per request, which is harmless - the endpoint ignores it.
+    /// </summary>
+    internal async Task<string> ReadCloudIdAsync(CancellationToken ct = default)
+    {
+        using var json = await SendAsync(HttpMethod.Get, Connection.TenantInfoUrl, null, ct);
+
+        var cloudId = Text(json.RootElement, "cloudId");
+        if (string.IsNullOrEmpty(cloudId))
+            throw new TrackerException(
+                $"{Connection.TenantInfoUrl.Host} did not report a cloud id, which is needed to " +
+                "use an API token with scopes. Check that the site address is the Jira site " +
+                "itself, such as https://example.atlassian.net.");
+
+        return cloudId;
+    }
+
     public string Render(WorkItemQuery query) => query.ToJql(Connection.ProjectKey);
 
     /// <summary>
@@ -175,9 +221,13 @@ public sealed class JiraClient(HttpClient http, JiraConnection connection) : IWo
     // ---- transport --------------------------------------------------------------------------
 
     private async Task<JsonDocument> SendAsync(
-        HttpMethod method, string path, object? body, CancellationToken ct)
+        HttpMethod method, string path, object? body, CancellationToken ct) =>
+        await SendAsync(method, new Uri(await RootAsync(ct), path), body, ct);
+
+    private async Task<JsonDocument> SendAsync(
+        HttpMethod method, Uri url, object? body, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(method, new Uri(Connection.ApiRoot, path));
+        using var request = new HttpRequestMessage(method, url);
         if (body is not null) request.Content = JsonContent.Create(body);
 
         HttpResponseMessage response;
@@ -199,7 +249,8 @@ public sealed class JiraClient(HttpClient http, JiraConnection connection) : IWo
             var text = await response.Content.ReadAsStringAsync(ct);
 
             if (!response.IsSuccessStatusCode)
-                throw new TrackerException(Explain(response, text), response.StatusCode);
+                throw new TrackerException(
+                    Explain(response, text, Connection.TokenKind), response.StatusCode);
 
             try
             {
@@ -219,7 +270,7 @@ public sealed class JiraClient(HttpClient http, JiraConnection connection) : IWo
     /// <c>errors</c> object. A bad JQL arrives in the first and is worth quoting exactly - it
     /// names the clause it could not parse.
     /// </summary>
-    private static string Explain(HttpResponseMessage response, string body)
+    internal static string Explain(HttpResponseMessage response, string body, JiraTokenKind kind)
     {
         var detail = "";
         try
@@ -256,10 +307,43 @@ public sealed class JiraClient(HttpClient http, JiraConnection connection) : IWo
             _ => response.ReasonPhrase ?? "the request failed",
         };
 
-        return string.IsNullOrEmpty(detail)
+        var message = string.IsNullOrEmpty(detail)
             ? $"{(int)response.StatusCode}: {reason}."
             : $"{(int)response.StatusCode}: {detail}";
+
+        var hint = Hint((int)response.StatusCode, kind);
+        return hint is null ? message : $"{message} {hint}";
     }
+
+    /// <summary>
+    /// What a status code most often means given which kind of token is in use.
+    ///
+    /// This exists because Atlassian's two token kinds fail in a way that points at the wrong
+    /// thing. A token with scopes is rejected outright on the site's own domain, and the answer
+    /// is a 401 - indistinguishable, from the message alone, from a mistyped token. Someone who
+    /// created a scoped token and left this program set to the plain kind will therefore be told
+    /// their credential is wrong when it is perfectly good and only the address is wrong. The
+    /// hint costs nothing and saves that hour.
+    /// </summary>
+    private static string? Hint(int status, JiraTokenKind kind) => (status, kind) switch
+    {
+        (401, JiraTokenKind.ApiToken) =>
+            "If this token was created with “Create API token with scopes”, change the token kind " +
+            "in settings: a scoped token is always refused on the site's own domain, whatever it " +
+            "is paired with.",
+
+        (401, JiraTokenKind.ScopedApiToken) =>
+            "Check that the e-mail address is the account the token was created for - Jira " +
+            "authenticates on the pair, so a good token beside the wrong address is still a 401.",
+
+        (403, JiraTokenKind.ScopedApiToken) =>
+            "A 403 on a scoped token usually means a scope was not granted rather than a " +
+            "permission missing: this program reads issues, the project's statuses and the " +
+            "current user, and a token without the matching read scopes fails on exactly those " +
+            "calls. Scopes cannot be added to a token once it is made, so this needs a new one.",
+
+        _ => null,
+    };
 
     private static string Text(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object &&
