@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -219,30 +220,85 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
 
     // ---- transport --------------------------------------------------------------------------
 
-    private async Task<JsonDocument> GetAsync(
+    private Task<JsonDocument> GetAsync(
         Uri root, string path, IReadOnlyList<(string Key, string Value)> parameters,
-        CancellationToken ct)
-    {
-        var query = new StringBuilder($"?api-version={Connection.ApiVersion}");
-        foreach (var (key, value) in parameters)
-            query.Append('&').Append(Uri.EscapeDataString(key)).Append('=')
-                 .Append(Uri.EscapeDataString(value));
+        CancellationToken ct) =>
+        SendAsync(path, version =>
+        {
+            var query = new StringBuilder($"?api-version={version}");
+            foreach (var (key, value) in parameters)
+                query.Append('&').Append(Uri.EscapeDataString(key)).Append('=')
+                     .Append(Uri.EscapeDataString(value));
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(root, path + query));
-        return await SendAsync(request, ct);
-    }
+            return new HttpRequestMessage(HttpMethod.Get, new Uri(root, path + query));
+        }, ct);
 
-    private async Task<JsonDocument> PostAsync(Uri root, string path, object body, CancellationToken ct)
-    {
-        var url = new Uri(root, $"{path}?api-version={Connection.ApiVersion}");
-        using var request = new HttpRequestMessage(HttpMethod.Post, url)
+    private Task<JsonDocument> PostAsync(Uri root, string path, object body, CancellationToken ct) =>
+        SendAsync(path, version => new HttpRequestMessage(
+            HttpMethod.Post, new Uri(root, $"{path}?api-version={version}"))
         {
             Content = JsonContent.Create(body),
-        };
-        return await SendAsync(request, ct);
+        }, ct);
+
+    /// <summary>
+    /// The resources this server has told us it will only serve as a preview, so that the
+    /// suffix is asked for once and then sent straight away. Per resource, not per client: the
+    /// preview flag belongs to the resource, and sending it to one that has reached general
+    /// availability can be refused in its turn.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, byte> previewOnly = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Sends the request at the released API version, and if the server answers that this
+    /// particular resource exists only as a preview, sends it again with the preview suffix and
+    /// remembers the resource so the next call goes straight there.
+    ///
+    /// The retry is narrow on purpose: one 400, recognised by the server's own wording, one
+    /// repeat. Anything broader would re-send requests that failed for a reason repeating cannot
+    /// mend, and a POST is not something to resend on a guess - these are all reads, but that is
+    /// a property of this client rather than of the method.
+    ///
+    /// The request arrives as a delegate rather than ready-made because an
+    /// <see cref="HttpRequestMessage"/> cannot be sent twice - its content has been read by
+    /// then - so the retry has to build a fresh one.
+    /// </summary>
+    private async Task<JsonDocument> SendAsync(
+        string path, Func<string, HttpRequestMessage> build, CancellationToken ct)
+    {
+        if (previewOnly.ContainsKey(path))
+            return await SendAtAsync(build, Connection.PreviewApiVersion, path, ct);
+
+        try
+        {
+            return await SendAtAsync(build, Connection.ApiVersion, path, ct);
+        }
+        catch (TrackerException error) when (NeedsPreview(error))
+        {
+            previewOnly.TryAdd(path, 0);
+            return await SendAtAsync(build, Connection.PreviewApiVersion, path, ct);
+        }
     }
 
-    private async Task<JsonDocument> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    private async Task<JsonDocument> SendAtAsync(
+        Func<string, HttpRequestMessage> build, string version, string path, CancellationToken ct)
+    {
+        using var request = build(version);
+        return await SendOnceAsync(request, path, ct);
+    }
+
+    /// <summary>
+    /// Recognises the one refusal worth retrying. Azure DevOps says it in these words: "The
+    /// requested version 7.1 of the resource is under preview. The -preview flag must be
+    /// supplied in the api-version for such requests." Both halves are checked, so a 400 that
+    /// merely mentions a preview elsewhere in its text does not trigger a second request.
+    /// </summary>
+    private static bool NeedsPreview(TrackerException error) =>
+        error.Status == HttpStatusCode.BadRequest &&
+        error.Message.Contains("under preview", StringComparison.OrdinalIgnoreCase) &&
+        error.Message.Contains("-preview", StringComparison.OrdinalIgnoreCase);
+
+    private async Task<JsonDocument> SendOnceAsync(
+        HttpRequestMessage request, string path, CancellationToken ct)
     {
         HttpResponseMessage response;
         try
@@ -264,7 +320,7 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
             var text = await response.Content.ReadAsStringAsync(ct);
 
             if (!response.IsSuccessStatusCode)
-                throw new TrackerException(Explain(response, text), response.StatusCode);
+                throw new TrackerException(Explain(response, text, path), response.StatusCode);
 
             // A rejected token does not always come back as a 401. Azure DevOps answers an
             // unauthenticated browser-shaped request with 200 or 203 and the HTML of its sign-in
@@ -296,8 +352,13 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
     /// <summary>
     /// Turns an error response into one sentence. Azure DevOps puts its message in a `message`
     /// property; when that is missing the status line is all there is.
+    ///
+    /// The resource is named at the end because the API's own message often does not say which
+    /// call it is about - "the requested version of the resource is under preview" is the same
+    /// sentence whichever resource refused - and without it a report of the error cannot be
+    /// traced back to the request that caused it.
     /// </summary>
-    private static string Explain(HttpResponseMessage response, string body)
+    private static string Explain(HttpResponseMessage response, string body, string path)
     {
         var detail = "";
         try
@@ -318,9 +379,11 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
             _ => response.ReasonPhrase ?? "the request failed",
         };
 
-        return string.IsNullOrEmpty(detail)
+        var sentence = string.IsNullOrEmpty(detail)
             ? $"{(int)response.StatusCode}: {reason}."
             : $"{(int)response.StatusCode}: {detail}";
+
+        return $"{sentence} (asking for {path})";
     }
 
     // ---- reading JSON -------------------------------------------------------------------------

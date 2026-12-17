@@ -174,7 +174,8 @@ public class WorkItemReadingTests
         var error = await Assert.ThrowsAsync<TrackerException>(
             () => stub.Client().QueryIdsAsync(new WorkItemQuery()));
 
-        Assert.Equal("400: VS403474: You have exceeded the maximum number of work items.", error.Message);
+        Assert.StartsWith("400: VS403474: You have exceeded the maximum number of work items.",
+            error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -185,7 +186,8 @@ public class WorkItemReadingTests
         var error = await Assert.ThrowsAsync<TrackerException>(
             () => stub.Client().QueryIdsAsync(new WorkItemQuery()));
 
-        Assert.Equal("403: the token is valid but lacks the scope for this call.", error.Message);
+        Assert.StartsWith("403: the token is valid but lacks the scope for this call.",
+            error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -197,5 +199,91 @@ public class WorkItemReadingTests
         Assert.Equal("Dana Rivers", await stub.Client().WhoAmIAsync());
         Assert.Equal("https://dev.azure.com/contoso/_apis/connectionData?api-version=7.1",
             stub.Requests[0].RequestUri!.ToString());
+    }
+
+    /// <summary>
+    /// The message in this payload is the server's, word for word, from a connection that failed
+    /// against a real organization.
+    /// </summary>
+    private const string UnderPreview =
+        """{"$id":"1","message":"The requested version \"7.1\" of the resource is under preview. The -preview flag must be supplied in the api-version for such requests. For example: \"7.1-preview\"","typeKey":"VssApiResourceNotFoundException"}""";
+
+    [Fact]
+    public async Task AResourceThatIsPreviewOnlyIsAskedForAgainWithThePreviewFlag()
+    {
+        var stub = new StubTransport()
+            .Respond(HttpStatusCode.BadRequest, UnderPreview)
+            .Json("""{"authenticatedUser":{"id":"7f1b","providerDisplayName":"Dana Rivers"},"deploymentType":"onPremises"}""");
+
+        Assert.Equal("Dana Rivers", await stub.Client().WhoAmIAsync());
+
+        Assert.Equal(2, stub.Requests.Count);
+        Assert.Equal("https://dev.azure.com/contoso/_apis/connectionData?api-version=7.1",
+            stub.Requests[0].RequestUri!.ToString());
+        Assert.Equal("https://dev.azure.com/contoso/_apis/connectionData?api-version=7.1-preview",
+            stub.Requests[1].RequestUri!.ToString());
+    }
+
+    [Fact]
+    public async Task TheRetryKeepsTheQueryStringAndThePostedBody()
+    {
+        var stub = new StubTransport()
+            .Respond(HttpStatusCode.BadRequest, UnderPreview)
+            .Json("""{"workItems":[{"id":17}]}""");
+
+        Assert.Equal([17], await stub.Client().QueryIdsAsync(new WorkItemQuery()));
+
+        // The second request has to be a whole request, not a bare URL: a POST whose body was
+        // lost on the way through the retry would be answered with a different error entirely.
+        Assert.Equal(2, stub.Requests.Count);
+        Assert.Equal(stub.Bodies[0], stub.Bodies[1]);
+        Assert.Contains("SELECT", stub.Bodies[1], StringComparison.Ordinal);
+        Assert.EndsWith("wit/wiql?api-version=7.1-preview",
+            stub.Requests[1].RequestUri!.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AResourceKnownToBePreviewOnlyIsNotAskedTheReleasedVersionTwice()
+    {
+        var stub = new StubTransport()
+            .Respond(HttpStatusCode.BadRequest, UnderPreview)
+            .Json("""{"value":[{"name":"Bug"}]}""")
+            .Json("""{"value":[{"name":"Bug"}]}""");
+
+        var client = stub.Client();
+        await client.ListTypesAsync();
+        await client.ListTypesAsync();
+
+        Assert.Equal(3, stub.Requests.Count);
+        Assert.All(stub.Requests.Skip(1), request =>
+            Assert.EndsWith("api-version=7.1-preview", request.RequestUri!.ToString(),
+                StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AnOrdinaryBadRequestIsNotRetried()
+    {
+        var stub = new StubTransport().Respond(HttpStatusCode.BadRequest,
+            """{"message":"VS403474: You have exceeded the maximum number of work items."}""");
+
+        await Assert.ThrowsAsync<TrackerException>(
+            () => stub.Client().QueryIdsAsync(new WorkItemQuery()));
+
+        Assert.Single(stub.Requests);
+    }
+
+    [Fact]
+    public async Task AnErrorNamesTheResourceItCameFrom()
+    {
+        // The API's own sentence often does not say which call refused - "the resource is under
+        // preview" is the same words whichever resource it was - so the error has to add it.
+        var stub = new StubTransport()
+            .Respond(HttpStatusCode.BadRequest, UnderPreview)
+            .Respond(HttpStatusCode.BadRequest, UnderPreview);
+
+        var error = await Assert.ThrowsAsync<TrackerException>(
+            () => stub.Client().WhoAmIAsync());
+
+        Assert.Contains("connectionData", error.Message, StringComparison.Ordinal);
     }
 }

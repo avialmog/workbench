@@ -32,6 +32,20 @@ public sealed record Connection(string Organization, string Project, string Serv
     /// </summary>
     public const string ApiVersion = "7.1";
 
+    /// <summary>
+    /// The same version, asked for as a preview. Not every resource reaches general
+    /// availability at the version the rest of the API has: a server will answer most of 7.1
+    /// plainly and then refuse one resource with "the requested version 7.1 of the resource is
+    /// under preview", which is a 400 and not a fallback. The client retries that one resource
+    /// with this and remembers it, so the suffix is sent where the server asked for it and
+    /// nowhere else - a preview version can itself be refused once its resource has gone GA.
+    ///
+    /// The revision is deliberately left off. "7.1-preview" means the newest preview of
+    /// whichever resource it is addressed to, which is the right request to make when the only
+    /// thing known is that the released version was declined.
+    /// </summary>
+    public const string PreviewApiVersion = ApiVersion + "-preview";
+
     [JsonIgnore]
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(Organization) &&
