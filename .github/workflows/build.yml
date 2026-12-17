@@ -15,9 +15,9 @@ jobs:
     runs-on: windows-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
 
@@ -45,7 +45,11 @@ jobs:
           if ($files.Count -ne 1) { throw "expected one file, found $($files.Count)" }
           if ($files[0].Name -ne 'Workbench.exe') { throw "expected Workbench.exe, found $($files[0].Name)" }
 
-      - uses: actions/upload-artifact@v4
+      # v7 rather than v5 like the two above, because upload-artifact's v5 still declares
+      # runs.using: node20 - it had only preliminary Node 24 support and did not default to it.
+      # Node 24 arrives in v6, so a bump to v5 here would have changed the number and fixed
+      # nothing.
+      - uses: actions/upload-artifact@v7
         with:
           name: Workbench-exe
           path: artifacts/single-file/Workbench.exe
