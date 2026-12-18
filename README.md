@@ -156,8 +156,40 @@ dotnet run --project Workbench.App
 ```
 
 For an on-premises Azure DevOps Server, replace the server address with the collection's host and
-path, such as `https://tfs.example.local/tfs`. The API version used, 7.1, is the newest that both
-the hosted service and Server 2022 answer.
+path, such as `https://tfs.example.local/tfs`.
+
+### On the API version
+
+Calls go out at API version **7.1** — but that is not the whole story, and the sentence that used
+to stand here ("the newest that both the hosted service and Server 2022 answer") was the
+assumption that failed. The `-preview` flag belongs to each individual *resource*, not to the API
+as a whole. A server can answer most of 7.1 plainly and still hold one resource back:
+
+```
+400: The requested version "7.1" of the resource is under preview. The -preview flag must
+be supplied in the api-version for such requests. For example: "7.1-preview"
+```
+
+Because the first call the program makes is `connectionData`, one such resource was enough for
+nothing to work at all. The client now sends at the released version and, on that one refusal —
+recognised by the server's own wording — asks again for the same resource with `7.1-preview`,
+then remembers it so later calls go straight there. Per resource rather than per connection,
+because a preview version can itself be refused once its resource has reached general
+availability.
+
+There is nothing to configure and no version to choose: the client adapts to whatever the
+organization or server in front of it will serve. Two things it does **not** do. It will not
+retry anything else — one 400, matched on the server's own wording, one repeat — because
+re-sending a request that failed for any other reason cannot mend it. And it cannot help a server
+too old for 7.1 at any suffix, which announces itself with an *out of range* error rather than
+this one; [Microsoft's version table](https://learn.microsoft.com/en-us/azure/devops/integrate/concepts/rest-api-versioning?view=azure-devops)
+lists Server 2022 as topping out at 7.0, and moving `ApiVersion` in
+[`Connection.cs`](Workbench.Core/Connection.cs) to `7.0` is the change such a server needs.
+
+Azure DevOps errors end with the resource they came from, as in `(asking for connectionData)`.
+"The requested version of the resource is under preview" is the same sentence whichever resource
+refused, so without the name a report of one cannot be traced back to the call that caused it —
+which is exactly how this bug arrived.
 
 ## One executable
 
@@ -211,7 +243,7 @@ paste into a bug report unread.
 | Project | What is in it |
 | --- | --- |
 | `Workbench.Core` | Both tracker clients, the query builder, the models, the token store. No UI. |
-| `Workbench.Core.Tests` | 116 tests, no network and no token. |
+| `Workbench.Core.Tests` | 121 tests, no network and no token. |
 | `Workbench.App.Tests` | 8 tests over the two string tables and the XAML that reads them. |
 | `Workbench.App` | The Avalonia window. |
 | `Directory.Build.props` | The target framework and language version for all four, and why they are what they are. |
