@@ -47,7 +47,18 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
     /// </summary>
     public static HttpClient CreateHttpClient(string personalAccessToken)
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+        // Redirects are deliberately not followed. An unauthenticated request to the API is
+        // answered with a redirect to the sign-in host, and following it turns a clean "you are
+        // not signed in" into 203 and a page of HTML from a host nobody asked for - the error
+        // then names spsprod*.vssps.visualstudio.com, which is not where the request went and
+        // not a name that means anything to the person reading it. Left unfollowed, the status
+        // and the Location say what happened.
+        //
+        // The cost is that a legacy {org}.visualstudio.com address, which redirects to
+        // dev.azure.com, no longer silently works. That is a fair trade: it was never the
+        // configured address doing the work, and the error now says so.
+        var handler = new HttpClientHandler { AllowAutoRedirect = false };
+        var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(60) };
         var basic = Convert.ToBase64String(Encoding.ASCII.GetBytes(":" + personalAccessToken));
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", basic);
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -308,11 +319,12 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
         catch (HttpRequestException error)
         {
             throw new TrackerException(
-                $"Could not reach {request.RequestUri?.Host}: {error.Message}");
+                $"Could not reach {request.RequestUri?.Host}: {error.Message} (asking for {path})");
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new TrackerException($"{request.RequestUri?.Host} did not answer in time.");
+            throw new TrackerException(
+                $"{request.RequestUri?.Host} did not answer in time. (asking for {path})");
         }
 
         using (response)
@@ -333,7 +345,7 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
                     $"{request.RequestUri?.Host} answered {(int)response.StatusCode} with " +
                     $"{(string.IsNullOrEmpty(mediaType) ? "no content type" : mediaType)} instead " +
                     "of JSON, which is what it does when the personal access token is wrong, " +
-                    "expired, or lacks the scope for this call.",
+                    $"expired, or lacks the scope for this call. (asking for {path})",
                     response.StatusCode);
 
             try
@@ -373,6 +385,7 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
 
         var reason = (int)response.StatusCode switch
         {
+            301 or 302 or 303 or 307 or 308 => Redirect(response),
             401 or 203 => "the personal access token was not accepted",
             403 => "the token is valid but lacks the scope for this call",
             404 => "no such organization, project or route at this address",
@@ -384,6 +397,28 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
             : $"{(int)response.StatusCode}: {detail}";
 
         return $"{sentence} (asking for {path})";
+    }
+
+    /// <summary>
+    /// Says what a redirect means, which depends entirely on where it points. Azure DevOps sends
+    /// an unauthenticated API request to its sign-in page, so a redirect there is an
+    /// authentication failure wearing a 302; a redirect anywhere else means the configured
+    /// address is not the one actually serving the API, which is a different thing to fix.
+    /// </summary>
+    private static string Redirect(HttpResponseMessage response)
+    {
+        var target = response.Headers.Location;
+        var where = target is null ? "" : target.IsAbsoluteUri ? target.Host : target.OriginalString;
+
+        if (target is not null && target.OriginalString.Contains("_signin", StringComparison.OrdinalIgnoreCase))
+            return "the personal access token was not accepted - the server answered with its " +
+                   "sign-in page, which is what it does when the token is wrong, expired, " +
+                   "revoked, or made for a different organization";
+
+        return string.IsNullOrEmpty(where)
+            ? "the server redirected the request instead of answering it"
+            : $"the server redirected the request to {where} instead of answering it, so the " +
+              "configured address is not the one serving the API";
     }
 
     // ---- reading JSON -------------------------------------------------------------------------
