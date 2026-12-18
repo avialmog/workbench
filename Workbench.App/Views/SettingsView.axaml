@@ -145,6 +145,44 @@
       <TextBlock Classes="hint"
                  Text="{app:Tr setTokensHint}" />
 
+      <!-- Appearance sits below the connections and outside the Test and save flow: it is
+           written the moment it is changed, because there is nothing for a server to confirm. -->
+      <Border Classes="card">
+        <StackPanel Spacing="14">
+          <TextBlock Text="{app:Tr setAppearanceHeading}" Classes="h2" />
+
+          <Grid ColumnDefinitions="*,16,*">
+            <StackPanel Grid.Column="0" Spacing="6">
+              <TextBlock Text="{app:Tr setTheme}" Classes="label" />
+              <ComboBox HorizontalAlignment="Stretch"
+                        ItemsSource="{Binding ThemeNames}"
+                        SelectedIndex="{Binding ThemeIndex}" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="2" Spacing="6">
+              <TextBlock Text="{app:Tr setAccent}" Classes="label" />
+              <ComboBox HorizontalAlignment="Stretch"
+                        ItemsSource="{Binding Accents}"
+                        SelectedIndex="{Binding AccentIndex}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AccentOption">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                      <Border Width="16" Height="16" CornerRadius="8"
+                              VerticalAlignment="Center"
+                              Background="{Binding Hex}" />
+                      <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
+          </Grid>
+
+          <TextBlock Classes="hint"
+                     Text="{app:Tr setAppearanceHint}" />
+        </StackPanel>
+      </Border>
+
     </StackPanel>
   </ScrollViewer>
 </UserControl>

@@ -3,6 +3,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Workbench.App.ViewModels;
 using Workbench.App.Views;
+using Workbench.Core;
 
 namespace Workbench.App;
 
@@ -15,6 +16,11 @@ public partial class App : Application
         // to be told that rather than inherited.
         Localization.ApplyCulture();
         AvaloniaXamlLoader.Load(this);
+
+        // After the load, not before: the accent works by overriding brushes the theme defines,
+        // and the theme does not exist until its styles are in. Before the first window, though,
+        // so nothing is drawn in one accent and repainted in another.
+        Theming.Apply(SecretStore.LoadSettings().Appearance);
     }
 
     public override void OnFrameworkInitializationCompleted()

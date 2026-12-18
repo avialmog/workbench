@@ -14,6 +14,12 @@ public sealed record Settings
 
     public JiraConnection Jira { get; init; } = new("", "", "");
 
+    /// <summary>
+    /// How the window looks. Saved with everything else but changed on its own: the settings page
+    /// writes it the moment it is picked, because nothing about a theme needs testing first.
+    /// </summary>
+    public Appearance Appearance { get; init; } = new();
+
     /// <summary>Which tracker the work items list reads from.</summary>
     public WorkItemSourceKind WorkItemSource { get; init; } = WorkItemSourceKind.AzureDevOps;
 

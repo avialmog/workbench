@@ -25,7 +25,63 @@ public partial class SettingsViewModel : ViewModelBase
         JiraProjectKey = stored.Jira.ProjectKey;
         JiraTokenKindIndex = (int)stored.Jira.TokenKind;
         SourceIndex = (int)stored.WorkItemSource;
+
+        // Assigned last and through the backing fields' own properties, with the guard up, so
+        // that reading the saved appearance does not immediately write it back and apply it.
+        loadingAppearance = true;
+        ThemeIndex = (int)stored.Appearance.Theme;
+        AccentIndex = Math.Max(0, Array.FindIndex(Appearance.Palette, hex =>
+            string.Equals(hex, stored.Appearance.SafeAccent, StringComparison.OrdinalIgnoreCase)));
+        loadingAppearance = false;
     }
+
+    // ---- appearance -------------------------------------------------------------------------
+
+    private bool loadingAppearance;
+
+    [ObservableProperty] public partial int ThemeIndex { get; set; }
+    [ObservableProperty] public partial int AccentIndex { get; set; }
+
+    /// <summary>Built fresh on each read, so the list follows the language like the others.</summary>
+    public string[] ThemeNames =>
+        [Text["setThemeSystem"], Text["setThemeLight"], Text["setThemeDark"]];
+
+    /// <summary>
+    /// The swatches, as colour and name together. The name is not decoration: an accent chosen
+    /// from six squares is chosen by sight, but it has to be reachable by someone using a screen
+    /// reader or reading in a language whose direction reverses the row.
+    /// </summary>
+    public AccentOption[] Accents =>
+    [
+        .. Appearance.Palette.Select((hex, index) =>
+            new AccentOption(hex, Text[AccentKeys[index]])),
+    ];
+
+    private static readonly string[] AccentKeys =
+        ["accentBlue", "accentTeal", "accentGreen", "accentPurple", "accentOrange", "accentRed"];
+
+    partial void OnThemeIndexChanged(int value) => SaveAppearance();
+    partial void OnAccentIndexChanged(int value) => SaveAppearance();
+
+    /// <summary>
+    /// Applies and writes the appearance on its own, without touching anything else in the file.
+    ///
+    /// It is read back from storage rather than taken from this page because this page can hold
+    /// an organization that has not been tested yet, and saving the whole of it here would commit
+    /// that too - the one thing <see cref="TestAndSaveAsync"/> exists to prevent.
+    /// </summary>
+    private void SaveAppearance()
+    {
+        if (loadingAppearance) return;
+
+        var appearance = CurrentAppearance();
+        Theming.Apply(appearance);
+        SecretStore.SaveSettings(SecretStore.LoadSettings() with { Appearance = appearance });
+    }
+
+    private Appearance CurrentAppearance() => new(
+        (ThemeChoice)Math.Clamp(ThemeIndex, 0, 2),
+        Appearance.Palette[Math.Clamp(AccentIndex, 0, Appearance.Palette.Length - 1)]);
 
     // ---- where the work items come from -----------------------------------------------------
 
@@ -151,7 +207,16 @@ public partial class SettingsViewModel : ViewModelBase
             if (azureToken.Length > 0) SecretStore.Save(SecretStore.AzureToken, azureToken);
             if (jiraToken.Length > 0) SecretStore.Save(SecretStore.JiraToken, jiraToken);
 
-            var settings = new Settings { Azure = azure, Jira = jira, WorkItemSource = source };
+            // Appearance is carried across explicitly. This record is built from nothing, so a
+            // field left out here is a field erased from the file - which is what happens to any
+            // setting that is saved from somewhere other than this method.
+            var settings = new Settings
+            {
+                Azure = azure,
+                Jira = jira,
+                WorkItemSource = source,
+                Appearance = CurrentAppearance(),
+            };
             SecretStore.SaveSettings(settings);
 
             AzureTokenEntry = "";
@@ -282,6 +347,18 @@ public partial class SettingsViewModel : ViewModelBase
         var tokenKind = JiraTokenKindIndex;
         OnPropertyChanged(nameof(JiraTokenKindNames));
         JiraTokenKindIndex = Math.Clamp(tokenKind, 0, JiraTokenKindNames.Length - 1);
+
+        // The same for the two appearance lists, with one addition: their indexes write to the
+        // settings file when they change, so the reset to -1 would save a theme nobody chose.
+        // The guard is up across the swap for that reason, not only to avoid the extra work.
+        loadingAppearance = true;
+        var theme = ThemeIndex;
+        var accent = AccentIndex;
+        OnPropertyChanged(nameof(ThemeNames));
+        OnPropertyChanged(nameof(Accents));
+        ThemeIndex = Math.Clamp(theme, 0, ThemeNames.Length - 1);
+        AccentIndex = Math.Clamp(accent, 0, Appearance.Palette.Length - 1);
+        loadingAppearance = false;
 
         // An error or a confirmation written in the old language is not re-translated: it
         // describes something that already happened, and re-rendering it would mean keeping the
