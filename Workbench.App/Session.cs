@@ -30,8 +30,21 @@ public sealed class Session
 
     public event EventHandler? Changed;
 
+    /// <summary>
+    /// Pull requests, which come from the same Azure DevOps connection as the pipelines: one
+    /// organization, one token, one client. Written as an alias rather than as a second field
+    /// that <see cref="Apply"/> also sets, because two fields holding the same client is two
+    /// things to keep in step and one of them would eventually be forgotten.
+    ///
+    /// It needs the token to carry the Code (read) scope as well as Build and Work Items. A
+    /// token made before this tab existed will not have it, and the tab says so in the server's
+    /// own words rather than appearing to be empty.
+    /// </summary>
+    public AzureDevOpsClient? Git => Pipelines;
+
     public bool HasWorkItems => WorkItems is not null;
     public bool HasPipelines => Pipelines is not null;
+    public bool HasGit => Git is not null;
 
     public string WorkItemsLabel => WorkItems switch
     {

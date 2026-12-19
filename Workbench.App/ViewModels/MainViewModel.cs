@@ -16,6 +16,7 @@ public partial class MainViewModel : ViewModelBase
     public MainViewModel()
     {
         WorkItems = new WorkItemsViewModel(session);
+        PullRequests = new PullRequestsViewModel(session);
         Pipelines = new PipelinesViewModel(session);
         Settings = new SettingsViewModel(session);
 
@@ -24,6 +25,7 @@ public partial class MainViewModel : ViewModelBase
             OnPropertyChanged(nameof(ConnectionLabel));
             OnPropertyChanged(nameof(IsConnected));
             WorkItems.OnSessionChanged();
+            PullRequests.OnSessionChanged();
             Pipelines.OnSessionChanged();
             lastRefresh = DateTimeOffset.UtcNow;
         };
@@ -39,6 +41,7 @@ public partial class MainViewModel : ViewModelBase
     }
 
     public WorkItemsViewModel WorkItems { get; }
+    public PullRequestsViewModel PullRequests { get; }
     public PipelinesViewModel Pipelines { get; }
     public SettingsViewModel Settings { get; }
 
@@ -87,29 +90,35 @@ public partial class MainViewModel : ViewModelBase
         if (!AutoRefresh || !session.HasPipelines) return;
         if (since.TotalSeconds < IntervalSeconds[Clamp(IntervalIndex, IntervalSeconds.Length)]) return;
 
-        // Only the pipelines list refreshes on the timer. Work items change on human time scales,
-        // and a query against them is two round trips plus a WIQL evaluation - not something to
-        // do to a shared server every thirty seconds unasked.
-        _ = RefreshAsync(pipelinesOnly: true);
+        // The pipeline runs and the pull requests refresh on the timer; the work items do not.
+        // The line between them is the cost of asking. A pull request list is one request with
+        // the filtering done server-side, and a review queue that only updates when you remember
+        // to press a button is a review queue you find out about late. A work item query is two
+        // round trips plus a WIQL evaluation against a shared server, for rows that change on
+        // human time scales - not something to do every thirty seconds unasked.
+        _ = RefreshAsync(includeWorkItems: false);
     }
 
     [RelayCommand]
-    private Task RefreshAll() => RefreshAsync(pipelinesOnly: false);
+    private Task RefreshAll() => RefreshAsync(includeWorkItems: true);
 
-    private async Task RefreshAsync(bool pipelinesOnly)
+    private async Task RefreshAsync(bool includeWorkItems)
     {
         lastRefresh = DateTimeOffset.UtcNow;
-        if (pipelinesOnly)
-            await Pipelines.LoadAsync();
-        else
-            await Task.WhenAll(Pipelines.LoadAsync(), WorkItems.LoadAsync());
+
+        var reloading = includeWorkItems
+            ? new[] { Pipelines.LoadAsync(), PullRequests.LoadAsync(), WorkItems.LoadAsync() }
+            : [Pipelines.LoadAsync(), PullRequests.LoadAsync()];
+
+        await Task.WhenAll(reloading);
     }
 
     /// <summary>
-    /// Settings is tab 2. Named rather than written as a bare 2 in two places, because the
-    /// startup choice and any later jump have to agree about which tab that is.
+    /// Settings is the last tab. Named rather than written as a bare number in two places,
+    /// because the startup choice and any later jump have to agree about which tab that is - and
+    /// because inserting a tab before it, which is what adding the pull requests did, moves it.
     /// </summary>
-    private const int SettingsTab = 2;
+    private const int SettingsTab = 3;
 
     /// <summary>
     /// Replacing a ComboBox's ItemsSource resets its selection, and the reset is written back

@@ -107,7 +107,7 @@ public static class Localization
         ["headerSecondsAgo"] = "{0}s ago",
         ["headerMinutesAgo"] = "{0}m ago",
         ["headerAuto"] = "Auto",
-        ["headerAutoTip"] = "Re-reads the pipeline runs on the interval beside this box. Work items are only re-read when you ask.",
+        ["headerAutoTip"] = "Re-reads the pipeline runs and the pull requests on the interval beside this box. Work items are only re-read when you ask.",
         ["headerRefreshBoth"] = "Refresh both",
         
         ["headerLanguage"] = "עברית",
@@ -119,6 +119,7 @@ public static class Localization
         ["interval15m"] = "15 minutes",
 
         ["tabWorkItems"] = "Work items",
+        ["tabPullRequests"] = "Pull requests",
         ["tabPipelines"] = "Pipelines",
         ["tabSettings"] = "Settings",
 
@@ -192,6 +193,64 @@ public static class Localization
         ["pipeElapsedMinutes"] = "{0}m {1:00}s",
         ["pipeElapsedSeconds"] = "{0}s",
 
+        // ---- pull requests --------------------------------------------------------------------
+        ["prWhose"] = "Whose",
+        ["prStateLabel"] = "State",
+        ["prRepository"] = "Repository",
+        ["prToFetch"] = "Pull requests to fetch",
+        ["prClearFilters"] = "Clear filters",
+        ["prQuerySent"] = "Request sent",
+        ["prQuerySentTip"] = "The search criteria exactly as they go to the server. The identity id is yours; it is the one part of this you cannot check by eye, and the likeliest thing to be wrong, because the API documents these criteria as taking an identity without saying which of its several ids it means.",
+        ["prOpenInBrowser"] = "Open in browser",
+
+        ["prColId"] = "Number",
+        ["prColReview"] = "Review",
+        ["prColRepository"] = "Repository",
+        ["prColTitle"] = "Title",
+        ["prColBranches"] = "Branches",
+        ["prColBy"] = "By",
+        ["prColAge"] = "Age",
+
+        ["prScopeReview"] = "Waiting for my review",
+        ["prScopeMine"] = "Opened by me",
+        ["prScopeEveryone"] = "Everyone",
+
+        ["prFilterActive"] = "Active",
+        ["prFilterCompleted"] = "Completed",
+        ["prFilterAbandoned"] = "Abandoned",
+        ["prFilterAll"] = "Any state",
+
+        ["prEveryRepository"] = "Every repository",
+        ["prYourVote"] = "your vote",
+
+        ["prStateCompleted"] = "Completed",
+        ["prStateAbandoned"] = "Abandoned",
+        ["prStateUnknown"] = "Status “{0}”",
+        ["prStateDraft"] = "Draft",
+        ["prStateRejected"] = "Rejected",
+        ["prStateConflicts"] = "Conflicts",
+        ["prStateWaitingForAuthor"] = "Waiting for author",
+        ["prStateNoReviewers"] = "No reviewers",
+        ["prStateApprovals"] = "{0} of {1} approved",
+
+        ["prVoteApproved"] = "approved",
+        ["prVoteApprovedWithSuggestions"] = "approved with suggestions",
+        ["prVoteWaitingForAuthor"] = "waiting for the author",
+        ["prVoteRejected"] = "rejected",
+        ["prVoteNone"] = "has not voted",
+        ["prRequiredSuffix"] = " (required)",
+
+        ["prAgeDays"] = "{0}d",
+        ["prAgeHours"] = "{0}h",
+        ["prAgeMinutes"] = "{0}m",
+
+        ["prStatusNotConnected"] = "Pull requests come from Azure DevOps. Add an organization and a token in Settings.",
+        ["prStatusLoading"] = "Loading…",
+        ["prStatusNone"] = "No pull requests match.",
+        ["prStatusSummary"] = "{0} pull requests · {1} waiting on you",
+        ["prStatusFailed"] = "Could not load pull requests.",
+        ["prStatusNoIdentity"] = "Azure DevOps did not say who this token belongs to, and these two filters ask about a person. Pick “Everyone”, or check the token in Settings.",
+
         // ---- settings -------------------------------------------------------------------------
         ["setAppearanceHeading"] = "Appearance",
         ["setTheme"] = "Theme",
@@ -218,7 +277,7 @@ public static class Localization
         ["setTokenPlaceholder"] = "paste the token here",
         ["setStored"] = "Stored:",
         ["setForgetIt"] = "forget it",
-        ["setPatHint"] = "Create one under User settings → Personal access tokens, with Read access to Work Items and to Build. Nothing here writes, so read scopes are enough.",
+        ["setPatHint"] = "Create one under User settings → Personal access tokens, with Read access to Work Items, to Build and to Code. Nothing here writes, so read scopes are enough. Code is what the pull requests need: a token made before that tab existed will not have it, and that one tab will say so in the server’s own words while the rest keeps working.",
         ["setProjectsIn"] = "Projects in this organization",
         ["setSite"] = "Site",
         ["setYourEmail"] = "Your e-mail address",
@@ -237,7 +296,7 @@ public static class Localization
         ["setNoneStored"] = "none stored",
 
         ["setErrorNoTrackers"] = "Fill in at least one tracker.",
-        ["setErrorNoAzureToken"] = "An Azure DevOps personal access token is needed. Create one under User settings → Personal access tokens, with read access to Work Items and Build.",
+        ["setErrorNoAzureToken"] = "An Azure DevOps personal access token is needed. Create one under User settings → Personal access tokens, with read access to Work Items, Build and Code.",
         ["setErrorAzureIncomplete"] = "Fill in the Azure DevOps organization, project and server address.",
         ["setErrorWrongProject"] = "Signed in to Azure DevOps as {0}, but “{1}” is not a project in {2}. Pick one from the list below.",
         ["setErrorNoJiraToken"] = "A Jira API token is needed. Create one at id.atlassian.com under Security → API tokens, and use it with the e-mail address of the same account.",
@@ -266,7 +325,7 @@ public static class Localization
         ["headerSecondsAgo"] = "לפני {0} שנ׳",
         ["headerMinutesAgo"] = "לפני {0} דק׳",
         ["headerAuto"] = "אוטומטי",
-        ["headerAutoTip"] = "קורא מחדש את הריצות בתדירות שלצד תיבה זו. פריטי העבודה נקראים מחדש רק לבקשתך.",
+        ["headerAutoTip"] = "קורא מחדש את הריצות ואת בקשות המשיכה בתדירות שלצד תיבה זו. פריטי העבודה נקראים מחדש רק לבקשתך.",
         ["headerRefreshBoth"] = "רענן את שניהם",
         ["headerLanguage"] = "English",
         ["headerLanguageTip"] = "החלף את החלון לאנגלית",
@@ -277,6 +336,7 @@ public static class Localization
         ["interval15m"] = "15 דקות",
 
         ["tabWorkItems"] = "פריטי עבודה",
+        ["tabPullRequests"] = "בקשות משיכה",
         ["tabPipelines"] = "צינורות",
         ["tabSettings"] = "הגדרות",
 
@@ -348,6 +408,63 @@ public static class Localization
         ["pipeElapsedMinutes"] = "{0} ד׳ {1:00} שנ׳",
         ["pipeElapsedSeconds"] = "{0} שנ׳",
 
+        ["prWhose"] = "של מי",
+        ["prStateLabel"] = "מצב",
+        ["prRepository"] = "מאגר",
+        ["prToFetch"] = "כמה בקשות להביא",
+        ["prClearFilters"] = "נקה סינון",
+        ["prQuerySent"] = "הבקשה שנשלחה",
+        ["prQuerySentTip"] = "קריטריוני החיפוש בדיוק כפי שהם נשלחים לשרת. מזהה הזהות הוא שלך; זה החלק היחיד שאי אפשר לבדוק בעין, והסביר ביותר להיות שגוי, משום שה-API מתעד קריטריונים אלה כמקבלי זהות בלי לומר איזה מבין מזהיה הרבים הוא מתכוון אליו.",
+        ["prOpenInBrowser"] = "פתח בדפדפן",
+
+        ["prColId"] = "מספר",
+        ["prColReview"] = "סקירה",
+        ["prColRepository"] = "מאגר",
+        ["prColTitle"] = "כותרת",
+        ["prColBranches"] = "ענפים",
+        ["prColBy"] = "מאת",
+        ["prColAge"] = "גיל",
+
+        ["prScopeReview"] = "ממתינות לסקירה שלי",
+        ["prScopeMine"] = "שפתחתי",
+        ["prScopeEveryone"] = "של כולם",
+
+        ["prFilterActive"] = "פעילות",
+        ["prFilterCompleted"] = "הושלמו",
+        ["prFilterAbandoned"] = "ננטשו",
+        ["prFilterAll"] = "כל המצבים",
+
+        ["prEveryRepository"] = "כל המאגרים",
+        ["prYourVote"] = "הקול שלך",
+
+        ["prStateCompleted"] = "הושלמה",
+        ["prStateAbandoned"] = "ננטשה",
+        ["prStateUnknown"] = "מצב “{0}”",
+        ["prStateDraft"] = "טיוטה",
+        ["prStateRejected"] = "נדחתה",
+        ["prStateConflicts"] = "התנגשויות",
+        ["prStateWaitingForAuthor"] = "ממתינה למחבר",
+        ["prStateNoReviewers"] = "אין סוקרים",
+        ["prStateApprovals"] = "{0} מתוך {1} אישרו",
+
+        ["prVoteApproved"] = "אישר",
+        ["prVoteApprovedWithSuggestions"] = "אישר עם הערות",
+        ["prVoteWaitingForAuthor"] = "ממתין למחבר",
+        ["prVoteRejected"] = "דחה",
+        ["prVoteNone"] = "טרם הצביע",
+        ["prRequiredSuffix"] = " (נדרש)",
+
+        ["prAgeDays"] = "{0} י׳",
+        ["prAgeHours"] = "{0} ש׳",
+        ["prAgeMinutes"] = "{0} ד׳",
+
+        ["prStatusNotConnected"] = "בקשות המשיכה מגיעות מ-Azure DevOps. הוסף ארגון ואסימון בהגדרות.",
+        ["prStatusLoading"] = "טוען…",
+        ["prStatusNone"] = "אין בקשות משיכה תואמות.",
+        ["prStatusSummary"] = "{0} בקשות משיכה · {1} ממתינות לך",
+        ["prStatusFailed"] = "לא ניתן לטעון את בקשות המשיכה.",
+        ["prStatusNoIdentity"] = "Azure DevOps לא אמר למי שייך האסימון הזה, ושני המסננים האלה שואלים על אדם. בחר “של כולם”, או בדוק את האסימון בהגדרות.",
+
         ["setAppearanceHeading"] = "מראה",
         ["setTheme"] = "ערכת נושא",
         ["setThemeSystem"] = "לפי המערכת",
@@ -373,7 +490,7 @@ public static class Localization
         ["setTokenPlaceholder"] = "הדבק כאן את האסימון",
         ["setStored"] = "שמור:",
         ["setForgetIt"] = "שכח אותו",
-        ["setPatHint"] = "צור אותו תחת User settings ← Personal access tokens, עם הרשאת קריאה ל-Work Items ול-Build. שום דבר כאן אינו כותב, ולכן הרשאות קריאה מספיקות.",
+        ["setPatHint"] = "צור אותו תחת User settings ← Personal access tokens, עם הרשאת קריאה ל-Work Items, ל-Build ול-Code. שום דבר כאן אינו כותב, ולכן הרשאות קריאה מספיקות. ‏Code דרושה לבקשות המשיכה: לאסימון שנוצר לפני שהלשונית הזאת הייתה קיימת אין אותה, והלשונית הזאת לבדה תאמר זאת במילות השרת עצמן, בעוד השאר ממשיך לעבוד.",
         ["setProjectsIn"] = "הפרויקטים בארגון הזה",
         ["setSite"] = "אתר",
         ["setYourEmail"] = "כתובת הדוא״ל שלך",
@@ -392,7 +509,7 @@ public static class Localization
         ["setNoneStored"] = "לא שמור",
 
         ["setErrorNoTrackers"] = "מלא לפחות מערכת אחת.",
-        ["setErrorNoAzureToken"] = "דרוש אסימון גישה אישי של Azure DevOps. צור אותו תחת User settings ← Personal access tokens, עם הרשאת קריאה ל-Work Items ול-Build.",
+        ["setErrorNoAzureToken"] = "דרוש אסימון גישה אישי של Azure DevOps. צור אותו תחת User settings ← Personal access tokens, עם הרשאת קריאה ל-Work Items, ל-Build ול-Code.",
         ["setErrorAzureIncomplete"] = "מלא את הארגון, הפרויקט וכתובת השרת של Azure DevOps.",
         ["setErrorWrongProject"] = "התחברת ל-Azure DevOps בתור {0}, אבל “{1}” אינו פרויקט ב-{2}. בחר אחד מהרשימה שלהלן.",
         ["setErrorNoJiraToken"] = "דרוש אסימון API של Jira. צור אותו ב-id.atlassian.com תחת Security ← API tokens, והשתמש בו עם כתובת הדוא״ל של אותו חשבון.",

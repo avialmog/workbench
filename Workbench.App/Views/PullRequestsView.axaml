@@ -1,0 +1,165 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Workbench.App.ViewModels"
+             xmlns:app="using:Workbench.App"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="640"
+             x:Class="Workbench.App.Views.PullRequestsView"
+             x:DataType="vm:PullRequestsViewModel">
+
+  <UserControl.Resources>
+    <app:PullRequestSignalBrushConverter x:Key="SignalBrush" />
+  </UserControl.Resources>
+
+  <Grid ColumnDefinitions="230,*">
+
+    <!-- Every one of these is a searchCriteria on the request, not a filter over rows that have
+         already arrived - so the count under the list is the project's count. There is no title
+         search and no "hide drafts" for exactly that reason: the API offers neither, and doing
+         them here would quietly turn that count into a count of a page. -->
+    <Border Grid.Column="0" Classes="sidebar">
+      <ScrollViewer>
+        <StackPanel Spacing="14">
+
+          <StackPanel Spacing="6">
+            <TextBlock Text="{app:Tr prWhose}" Classes="label" />
+            <ComboBox HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding ScopeNames}"
+                      SelectedIndex="{Binding ScopeIndex}" />
+          </StackPanel>
+
+          <StackPanel Spacing="6">
+            <TextBlock Text="{app:Tr prStateLabel}" Classes="label" />
+            <ComboBox HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding StatusNames}"
+                      SelectedIndex="{Binding StatusIndex}" />
+          </StackPanel>
+
+          <StackPanel Spacing="6">
+            <TextBlock Text="{app:Tr prRepository}" Classes="label" />
+            <!-- One repository or all of them, rather than the checkbox list the pipelines tab
+                 has: searchCriteria.repositoryId takes a single id. -->
+            <ComboBox HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding Repositories}"
+                      SelectedIndex="{Binding RepositoryIndex}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:PullRequestsViewModel+RepositoryChoice">
+                  <TextBlock Text="{Binding Name}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </StackPanel>
+
+          <StackPanel Spacing="6">
+            <TextBlock Text="{app:Tr prToFetch}" Classes="label" />
+            <ComboBox HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding Counts}"
+                      SelectedIndex="{Binding CountIndex}" />
+          </StackPanel>
+
+          <Button Content="{app:Tr prClearFilters}" HorizontalAlignment="Stretch"
+                  Command="{Binding ClearFiltersCommand}" />
+
+          <StackPanel Spacing="4">
+            <TextBlock Text="{app:Tr prQuerySent}" Classes="label" />
+            <!-- Including the identity id, which is the one part of this a person cannot check
+                 at a glance and the likeliest thing to be wrong. -->
+            <SelectableTextBlock Text="{Binding QueryText}" Classes="code" TextWrapping="Wrap"
+                                 ToolTip.Tip="{app:Tr prQuerySentTip}" />
+          </StackPanel>
+
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+
+    <DockPanel Grid.Column="1">
+
+      <Border DockPanel.Dock="Top" Classes="statusbar">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <TextBlock Grid.Column="0" Text="{Binding Status}" VerticalAlignment="Center" />
+          <ProgressBar Grid.Column="1" Classes="thin" IsIndeterminate="True" Margin="12,0"
+                       IsVisible="{Binding IsBusy}" />
+          <Button Grid.Column="2" Content="{app:Tr prOpenInBrowser}"
+                  Command="{Binding OpenInBrowserCommand}"
+                  IsEnabled="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        </Grid>
+      </Border>
+
+      <Border DockPanel.Dock="Top" Classes="error"
+              IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <SelectableTextBlock Text="{Binding Error}" TextWrapping="Wrap" />
+      </Border>
+
+      <Border DockPanel.Dock="Top" Classes="columns">
+        <Grid ColumnDefinitions="28,58,124,132,*,196,112,58">
+          <TextBlock Grid.Column="1" Text="{app:Tr prColId}" />
+          <TextBlock Grid.Column="2" Text="{app:Tr prColReview}" />
+          <TextBlock Grid.Column="3" Text="{app:Tr prColRepository}" />
+          <TextBlock Grid.Column="4" Text="{app:Tr prColTitle}" />
+          <TextBlock Grid.Column="5" Text="{app:Tr prColBranches}" />
+          <TextBlock Grid.Column="6" Text="{app:Tr prColBy}" />
+          <TextBlock Grid.Column="7" Text="{app:Tr prColAge}" />
+        </Grid>
+      </Border>
+
+      <ListBox ItemsSource="{Binding PullRequests}" SelectedItem="{Binding Selected}" Classes="rows">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:PullRequestsViewModel+PullRequestRow">
+            <Grid ColumnDefinitions="28,58,124,132,*,196,112,58">
+
+              <!-- The glyph carries the colour; the words beside it carry the meaning. Neither
+                   depends on the other being readable. -->
+              <TextBlock Grid.Column="0" Text="{Binding Glyph}" FontSize="15"
+                         Foreground="{Binding Signal, Converter={StaticResource SignalBrush}}" />
+
+              <TextBlock Grid.Column="1" Text="{Binding PullRequest.Id, StringFormat='#{0}'}"
+                         Classes="subtle" />
+
+              <TextBlock Grid.Column="2" Text="{Binding SignalText}"
+                         TextTrimming="CharacterEllipsis"
+                         ToolTip.Tip="{Binding ReviewerTip}" />
+
+              <TextBlock Grid.Column="3" Text="{Binding PullRequest.RepositoryName}"
+                         Classes="subtle" TextTrimming="CharacterEllipsis"
+                         ToolTip.Tip="{Binding PullRequest.RepositoryName}" />
+
+              <!-- The badge sits before the title rather than in its own column: it is the whole
+                   reason to look at this tab, and a column of mostly empty cells says it more
+                   quietly than it deserves. -->
+              <Grid Grid.Column="4" ColumnDefinitions="Auto,*">
+                <Border Grid.Column="0" Classes="pill" Margin="0,0,8,0"
+                        IsVisible="{Binding AwaitsYou}">
+                  <TextBlock Text="{Binding YourVoteLabel}" />
+                </Border>
+                <TextBlock Grid.Column="1" Text="{Binding PullRequest.Title}"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding PullRequest.Title}" />
+              </Grid>
+
+              <!-- The short names, with the full refs in the tooltip: the short name is what a
+                   person reads and the ref is what identifies the branch. -->
+              <TextBlock Grid.Column="5" Text="{Binding PullRequest.Direction}" Classes="subtle"
+                         TextTrimming="CharacterEllipsis">
+                <ToolTip.Tip>
+                  <StackPanel>
+                    <TextBlock Text="{Binding PullRequest.SourceRef}" />
+                    <TextBlock Text="{Binding PullRequest.TargetRef}" />
+                  </StackPanel>
+                </ToolTip.Tip>
+              </TextBlock>
+
+              <TextBlock Grid.Column="6" Text="{Binding PullRequest.CreatedBy}" Classes="subtle"
+                         TextTrimming="CharacterEllipsis" />
+
+              <TextBlock Grid.Column="7" Text="{Binding Age}" Classes="subtle"
+                         ToolTip.Tip="{Binding Created}" />
+
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+
+    </DockPanel>
+  </Grid>
+</UserControl>

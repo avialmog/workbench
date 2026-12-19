@@ -229,6 +229,124 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
         };
     }
 
+    // ---- git: pull requests -----------------------------------------------------------------
+
+    /// <summary>
+    /// The identity id of whoever the token belongs to, remembered after the first call.
+    ///
+    /// Needed because the pull request search criteria identify a person by id and not by name.
+    /// connectionData is the same call <see cref="WhoAmIAsync"/> makes - it returns the display
+    /// name and the id together - so this is one request per run of the program, not one per
+    /// refresh.
+    ///
+    /// Returns an empty string if the server answers without an id rather than throwing. The
+    /// caller then declines to send a scope that needs one, which is the honest outcome: a
+    /// request with the criterion silently dropped would answer a different question.
+    /// </summary>
+    public async Task<string> MyIdentityIdAsync(CancellationToken ct = default)
+    {
+        if (identityId is { } remembered) return remembered;
+
+        using var json = await GetAsync(Connection.OrganizationRoot, "connectionData", [], ct);
+        identityId = json.RootElement.TryGetProperty("authenticatedUser", out var identity)
+            ? Text(identity, "id")
+            : "";
+
+        return identityId;
+    }
+
+    private string? identityId;
+
+    /// <summary>
+    /// The project's pull requests, newest first.
+    ///
+    /// This is the project-wide resource rather than the per-repository one, so a project with
+    /// forty repositories is one request and not forty. The repository filter is a search
+    /// criterion on the same call.
+    /// </summary>
+    public async Task<IReadOnlyList<PullRequest>> GetPullRequestsAsync(
+        PullRequestQuery query, int top = 50, CancellationToken ct = default)
+    {
+        using var json = await GetAsync(
+            Connection.ProjectRoot, "git/pullrequests", query.ToParameters(top), ct);
+
+        return [.. Values(json.RootElement).Select(ReadPullRequest)];
+    }
+
+    /// <summary>
+    /// The project's repositories, for the filter list. Disabled ones are dropped: a disabled
+    /// repository takes no pull requests, so offering it as a filter offers a choice whose only
+    /// answer is an empty list.
+    /// </summary>
+    public async Task<IReadOnlyList<GitRepository>> ListRepositoriesAsync(
+        CancellationToken ct = default)
+    {
+        using var json = await GetAsync(Connection.ProjectRoot, "git/repositories", [], ct);
+
+        return [.. Values(json.RootElement)
+            .Select(repo => new GitRepository(
+                Text(repo, "id"), Text(repo, "name"), Bool(repo, "isDisabled")))
+            .Where(repo => !repo.IsDisabled && repo.Name.Length > 0)
+            .OrderBy(repo => repo.Name, StringComparer.CurrentCulture)];
+    }
+
+    internal static PullRequest ReadPullRequest(JsonElement element)
+    {
+        var status = Text(element, "status");
+
+        var repositoryName = "";
+        var repositoryId = "";
+        if (element.TryGetProperty("repository", out var repository) &&
+            repository.ValueKind == JsonValueKind.Object)
+        {
+            repositoryName = Text(repository, "name");
+            repositoryId = Text(repository, "id");
+        }
+
+        var author = "";
+        var authorId = "";
+        if (element.TryGetProperty("createdBy", out var createdBy) &&
+            createdBy.ValueKind == JsonValueKind.Object)
+        {
+            author = Text(createdBy, "displayName");
+            authorId = Text(createdBy, "id");
+        }
+
+        var reviewers = new List<PullRequestReviewer>();
+        if (element.TryGetProperty("reviewers", out var listed) &&
+            listed.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var reviewer in listed.EnumerateArray())
+                reviewers.Add(new PullRequestReviewer
+                {
+                    Id = Text(reviewer, "id"),
+                    DisplayName = Text(reviewer, "displayName"),
+                    Vote = Int(reviewer, "vote"),
+                    IsRequired = Bool(reviewer, "isRequired"),
+                    HasDeclined = Bool(reviewer, "hasDeclined"),
+                });
+        }
+
+        return new PullRequest
+        {
+            Id = Int(element, "pullRequestId"),
+            Title = Text(element, "title"),
+            RepositoryName = repositoryName,
+            RepositoryId = repositoryId,
+            State = PullRequest.ReadState(status),
+            RawStatus = status,
+            CreatedBy = author,
+            CreatedById = authorId,
+            CreatedAt = DateOf(element, "creationDate"),
+            ClosedAt = DateOf(element, "closedDate"),
+            SourceRef = Text(element, "sourceRefName"),
+            TargetRef = Text(element, "targetRefName"),
+            IsDraft = Bool(element, "isDraft"),
+            MergeStatus = Text(element, "mergeStatus"),
+            Reviewers = reviewers,
+        };
+    }
+
     // ---- transport --------------------------------------------------------------------------
 
     private Task<JsonDocument> GetAsync(
@@ -471,4 +589,40 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
         fields.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number
             ? value.GetInt32().ToString(CultureInfo.InvariantCulture)
             : "";
+
+    /// <summary>
+    /// The list out of a response, whichever shape it arrived in.
+    ///
+    /// Every Azure DevOps list this client reads is wrapped as <c>{"value": [...], "count": n}</c>
+    /// - but the pull request documentation declares its 200 as a bare array while its own sample
+    /// shows the envelope, and the page does not explain the difference. This one resource is
+    /// therefore read both ways rather than betting on which half of the page is right; an empty
+    /// list is returned for anything else, because a missing list is not an error worth throwing
+    /// over when the alternative is a blank panel with a message.
+    /// </summary>
+    private static IEnumerable<JsonElement> Values(JsonElement root)
+    {
+        if (root.ValueKind == JsonValueKind.Array) return root.EnumerateArray();
+
+        if (root.TryGetProperty("value", out var value) && value.ValueKind == JsonValueKind.Array)
+            return value.EnumerateArray();
+
+        return [];
+    }
+
+    private static int Int(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) &&
+        value.ValueKind == JsonValueKind.Number &&
+        value.TryGetInt32(out var number)
+            ? number
+            : 0;
+
+    /// <summary>
+    /// A flag, where absent means false. Azure DevOps leaves isDraft and isRequired out of the
+    /// payload rather than sending false, so "not there" and "not true" have to be the same
+    /// answer - otherwise every pull request from a server that omits the field reads as a draft
+    /// of unknown status.
+    /// </summary>
+    private static bool Bool(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
 }

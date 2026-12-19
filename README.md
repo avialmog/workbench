@@ -2,9 +2,10 @@
 
 [![build](https://github.com/avialmog/workbench/actions/workflows/build.yml/badge.svg)](https://github.com/avialmog/workbench/actions/workflows/build.yml)
 
-A desktop window onto your work: the items assigned to you and the pipeline runs going past, in
-two lists that refresh themselves. Work items come from **Azure DevOps or Jira**, whichever you
-pick; pipelines come from Azure DevOps, since Jira has none.
+A desktop window onto your work: the items assigned to you, the pull requests waiting on your
+review, and the pipeline runs going past, in three lists that refresh themselves. Work items come
+from **Azure DevOps or Jira**, whichever you pick; pull requests and pipelines come from Azure
+DevOps, since Jira has neither.
 
 Built with .NET 8 and [Avalonia](https://avaloniaui.net) — a native window, no browser engine
 bundled, cross-platform except for the token store, which is Windows DPAPI.
@@ -62,14 +63,53 @@ because its API will not tell you which states are terminal, which is why those 
 written out — and why a custom process with a fifth terminal state will show those items as open,
 erring towards showing too much rather than hiding something.
 
+**Pull requests.** Every pull request in the project, across all of its repositories, filterable
+by whose they are — waiting for your review, opened by you, everyone's — by state, and by
+repository. The tab carries a badge with the number waiting for *your* vote, which is the figure
+worth keeping an eye on without switching to the tab.
+
+Three things about that badge are decisions rather than details:
+
+- Azure DevOps puts a pull request's **author in its own reviewers list**, with no vote. So
+  "waiting for my vote" counts every pull request you opened yourself unless the author is
+  excluded by id — and the badge then reads as a queue of other people's work when it is your own.
+- A **draft** is not asking for anything yet, so it is not waiting for anybody.
+- It is counted from the rows already loaded rather than by asking the server a second question.
+  So with the scope set to everyone's pull requests it is the number among *those*, not a
+  project-wide total. That is the honest reading of a badge computed from a list, and a second
+  request on every refresh — with its own paging and its own way to fail — buys a number nobody
+  asked for.
+
+The filters are all `searchCriteria` on the one request, which is also why there is **no title
+search and no "hide drafts"**: the API offers neither, and doing them to the rows after they
+arrive would turn the count under the list from the project's count into a count of a page.
+
+Identity is the part worth knowing about. Two of the three scopes ask about a person, and the API
+identifies a person by id rather than by name — so the program asks `connectionData` who the
+token belongs to and sends that id. If the server answers without one, the scope is **not sent**:
+a request with the identity criterion silently dropped comes back with the whole project's pull
+requests, which looks entirely plausible and is the wrong answer. The request as it goes on the
+wire is printed under the filters, identity id included, because that id is the one part of it
+nobody can check by eye — the API documents these criteria as taking "this identity" without
+saying which of an identity's several ids it means.
+
+One column folds several facts into one word, and the order is a priority rather than a set: a
+pull request can be a draft with a conflict and two approvals at once. Closed states come first,
+because nothing else matters about a completed pull request; then draft, because a draft's
+conflicts are its author's business; then a rejection, a conflict, a request for changes, and
+only then the count of approvals. The reviewers and their individual votes are in the tooltip.
+
 **Pipelines.** The most recent runs, newest first, filterable by pipeline. The elapsed time of a
 running build ticks without going back to the server — a run's duration is computable from its
 start — and the tab itself carries a badge with the number of runs still in flight, which is the
 one figure worth seeing without switching to the tab.
 
-Auto-refresh re-reads the pipeline runs on an interval. It deliberately does not re-read work
-items: those change on human time scales, and the query behind them is two round trips plus a
-WIQL evaluation, which is not something to do to a shared server every thirty seconds unasked.
+Auto-refresh re-reads the pipeline runs and the pull requests on an interval. It deliberately
+does not re-read work items, and the line between them is the cost of asking. A pull request list
+is one request with the filtering done server-side, and a review queue that only updates when you
+remember to press a button is a review queue you hear about late. A work item query is two round
+trips plus a WIQL evaluation against a shared server, for rows that change on human time scales —
+not something to do every thirty seconds unasked.
 
 ## Hebrew
 
@@ -110,8 +150,10 @@ moves the culture with it.
 Run the app. It opens on **Settings** when nothing is configured.
 
 **For Azure DevOps**, go to **User settings → Personal access tokens** and create a token with
-**Read** access to **Work Items** and to **Build**. Nothing here writes, so read scopes are all it
-needs. Fill in the organization and project, paste the token, and press **Test and save**.
+**Read** access to **Work Items**, to **Build** and to **Code**. Nothing here writes, so read
+scopes are all it needs. Code is the one the pull requests need: a token made before that tab
+existed will not carry it, and then that tab alone fails — in Azure DevOps' own words, while
+everything else keeps working. Fill in the organization and project, paste the token, and press **Test and save**.
 
 **For Jira**, create an API token at [id.atlassian.com](https://id.atlassian.com) under
 **Security → API tokens**. Jira Cloud authenticates on the pair, so the token only works beside
@@ -242,9 +284,9 @@ paste into a bug report unread.
 
 | Project | What is in it |
 | --- | --- |
-| `Workbench.Core` | Both tracker clients, the query builder, the models, the token store. No UI. |
-| `Workbench.Core.Tests` | 121 tests, no network and no token. |
-| `Workbench.App.Tests` | 8 tests over the two string tables and the XAML that reads them. |
+| `Workbench.Core` | Both tracker clients, the query builders, the models, the token store. No UI. |
+| `Workbench.Core.Tests` | 187 tests, no network and no token. |
+| `Workbench.App.Tests` | 14 tests over the two string tables and the XAML that reads them. |
 | `Workbench.App` | The Avalonia window. |
 | `Directory.Build.props` | The target framework and language version for all four, and why they are what they are. |
 
@@ -267,6 +309,14 @@ Three things the tests exist to hold down, all of which look like bugs and are n
   only the status code gets as far as the JSON parser and reports an unexpected character at line
   1 — which tells you nothing about your expired token. The client checks the content type and
   says what actually happened.
+- A flag Azure DevOps leaves **out** of a payload is not a flag set to false, and `isDraft` and
+  `isRequired` are both left out rather than sent as false. Read the other way round, every pull
+  request from a server that omits the field is a draft, and every reviewer is a required one.
+- The pull request list arrives in **two shapes**. Every other list in this API is wrapped as
+  `{"value": [...], "count": n}`, and the documentation for this one declares its 200 as a bare
+  array while its own sample shows the envelope. Rather than bet on which half of the page is
+  right, the client reads both — and the array half is the one no other resource would have
+  covered.
 - In JQL, the backslash in a search term has to be escaped **before** the quote, not after.
   Doing it the other way produces `\\"` for a trailing backslash, where the backslash's own
   escape then swallows the quote's. Nothing throws; the search just quietly matches the wrong

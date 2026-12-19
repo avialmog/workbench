@@ -70,5 +70,14 @@ public sealed record Connection(string Organization, string Project, string Serv
     public Uri BuildPage(int id) =>
         new($"{ServerUrl.TrimEnd('/')}/{Escape(Organization)}/{Escape(Project)}/_build/results?buildId={id}");
 
+    /// <summary>
+    /// The web address of one pull request. This one needs the repository's <em>name</em>, not
+    /// its id - the web interface routes pull requests under the repository they belong to, and
+    /// the id is what the API takes. A list of pull requests that did not carry the repository
+    /// name along could not be linked at all.
+    /// </summary>
+    public Uri PullRequestPage(string repository, int id) =>
+        new($"{ServerUrl.TrimEnd('/')}/{Escape(Organization)}/{Escape(Project)}/_git/{Escape(repository)}/pullrequest/{id}");
+
     private static string Escape(string segment) => Uri.EscapeDataString(segment.Trim());
 }
