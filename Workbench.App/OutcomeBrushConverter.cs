@@ -19,23 +19,17 @@ public sealed class OutcomeBrushConverter : IValueConverter
 {
     public static readonly OutcomeBrushConverter Instance = new();
 
-    private static readonly IBrush Succeeded = new SolidColorBrush(Color.Parse("#2DA44E"));
-    private static readonly IBrush Partly = new SolidColorBrush(Color.Parse("#BF8700"));
-    private static readonly IBrush Failed = new SolidColorBrush(Color.Parse("#E5534B"));
-    private static readonly IBrush Running = new SolidColorBrush(Color.Parse("#4C8DF6"));
-    private static readonly IBrush Quiet = new SolidColorBrush(Color.Parse("#8C959F"));
-
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
         value is RunOutcome outcome
             ? outcome switch
             {
-                RunOutcome.Succeeded => Succeeded,
-                RunOutcome.PartiallySucceeded => Partly,
-                RunOutcome.Failed => Failed,
-                RunOutcome.Running => Running,
-                _ => Quiet,
+                RunOutcome.Succeeded => StatusPalette.Good,
+                RunOutcome.PartiallySucceeded => StatusPalette.Attention,
+                RunOutcome.Failed => StatusPalette.Bad,
+                RunOutcome.Running => StatusPalette.Live,
+                _ => StatusPalette.Quiet,
             }
-            : Quiet;
+            : StatusPalette.Quiet;
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
         throw new NotSupportedException();

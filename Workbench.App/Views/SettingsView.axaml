@@ -145,6 +145,51 @@
       <TextBlock Classes="hint"
                  Text="{app:Tr setTokensHint}" />
 
+      <!-- The local repositories, also outside the Test and save flow: there is no server to
+           confirm them, and git has already been asked whether each one is a repository before
+           it reached this list. -->
+      <Border Classes="card">
+        <StackPanel Spacing="14">
+          <TextBlock Text="{app:Tr setRepositories}" Classes="h2" />
+
+          <TextBlock Classes="hint" Text="{app:Tr setRepositoriesHint}" />
+
+          <ItemsControl ItemsSource="{Binding Repositories}" IsVisible="{Binding HasRepositories}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:SettingsViewModel+RepositoryRow">
+                <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,4">
+                  <SelectableTextBlock Grid.Column="0" Text="{Binding Path}" Classes="code"
+                                       VerticalAlignment="Center" TextWrapping="Wrap" />
+                  <Button Grid.Column="1" Classes="link" Content="{Binding RemoveLabel}"
+                          Command="{Binding RemoveCommand}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <StackPanel Spacing="6">
+            <TextBlock Text="{app:Tr setRepositoryPath}" Classes="label" />
+            <Grid ColumnDefinitions="*,Auto,Auto">
+              <TextBox Grid.Column="0" Text="{Binding RepositoryEntry}"
+                       PlaceholderText="{app:Tr setRepositoryPathWatermark}" />
+              <Button Grid.Column="1" Margin="8,0,0,0" Content="{app:Tr setBrowse}"
+                      Click="BrowseForRepository" />
+              <Button Grid.Column="2" Margin="8,0,0,0" Content="{app:Tr setAddRepository}"
+                      Command="{Binding AddRepositoryCommand}" />
+            </Grid>
+            <!-- Any folder inside the repository will do: git is asked for the root, so the
+                 list holds repositories rather than whichever subfolder was open. -->
+            <TextBlock Classes="hint" Text="{app:Tr setRepositoryAnyFolderHint}" />
+          </StackPanel>
+
+          <Border Classes="error"
+                  IsVisible="{Binding RepositoryError, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <SelectableTextBlock Text="{Binding RepositoryError}" TextWrapping="Wrap"
+                                 Classes="code" />
+          </Border>
+        </StackPanel>
+      </Border>
+
       <!-- Appearance sits below the connections and outside the Test and save flow: it is
            written the moment it is changed, because there is nothing for a server to confirm. -->
       <Border Classes="card">

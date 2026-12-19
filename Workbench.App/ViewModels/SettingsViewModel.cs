@@ -26,6 +26,8 @@ public partial class SettingsViewModel : ViewModelBase
         JiraTokenKindIndex = (int)stored.Jira.TokenKind;
         SourceIndex = (int)stored.WorkItemSource;
 
+        foreach (var path in stored.Repositories) Repositories.Add(new RepositoryRow(path, this));
+
         // Assigned last and through the backing fields' own properties, with the guard up, so
         // that reading the saved appearance does not immediately write it back and apply it.
         loadingAppearance = true;
@@ -132,6 +134,98 @@ public partial class SettingsViewModel : ViewModelBase
     partial void OnJiraTokenKindIndexChanged(int value) =>
         OnPropertyChanged(nameof(UsesScopedJiraToken));
 
+    // ---- the local repositories -------------------------------------------------------------
+
+    private readonly LocalGit git = new(new GitProcessRunner());
+
+    public ObservableCollection<RepositoryRow> Repositories { get; } = [];
+
+    [ObservableProperty] public partial string RepositoryEntry { get; set; } = "";
+
+    [ObservableProperty] public partial string? RepositoryError { get; set; }
+
+    public bool HasRepositories => Repositories.Count > 0;
+
+    /// <summary>
+    /// Adds a repository, having asked git whether it is one.
+    ///
+    /// Asked rather than guessed: looking for a .git folder gets the wrong answer for a worktree,
+    /// where it is a file, and for a submodule, where it points elsewhere. Git answers with the
+    /// root, so a path typed anywhere inside a repository adds the repository itself and the same
+    /// one cannot arrive twice under two spellings.
+    /// </summary>
+    [RelayCommand]
+    private async Task AddRepositoryAsync()
+    {
+        RepositoryError = null;
+        try
+        {
+            var root = await git.ResolveRootAsync(RepositoryEntry.Trim());
+
+            if (Repositories.Any(r => string.Equals(r.Path, root, StringComparison.OrdinalIgnoreCase)))
+            {
+                RepositoryError = Text.Format("setRepoAlreadyThere", root);
+                return;
+            }
+
+            Repositories.Add(new RepositoryRow(root, this));
+            RepositoryEntry = "";
+            SaveRepositories();
+        }
+        catch (GitException error)
+        {
+            // Git's own sentence - "fatal: not a git repository (or any of the parent
+            // directories): .git" says which folder was looked at and what was wanted.
+            RepositoryError = error.Message;
+        }
+    }
+
+    internal void RemoveRepository(RepositoryRow row)
+    {
+        // Only this list forgets the path. Nothing on disk is touched: removing a repository from
+        // a picker is not a reason to go near the repository.
+        Repositories.Remove(row);
+        RepositoryError = null;
+        SaveRepositories();
+    }
+
+    /// <summary>
+    /// Writes the list on its own, on the same terms as the appearance: it is read back from
+    /// storage first, so a connection typed into this page but not yet tested is not committed
+    /// by a change to a different setting.
+    /// </summary>
+    private void SaveRepositories()
+    {
+        var settings = SecretStore.LoadSettings() with
+        {
+            Repositories = [.. Repositories.Select(r => r.Path)],
+        };
+
+        SecretStore.SaveSettings(settings);
+        OnPropertyChanged(nameof(HasRepositories));
+
+        // Through the session rather than straight to the tab, so the local tab learns about it
+        // the same way every other tab learns about every other setting.
+        session.Apply(settings);
+    }
+
+    /// <summary>
+    /// One configured repository. A class rather than a bare string because the row carries its
+    /// own remove button, and because the word on that button has to re-read when the language
+    /// changes - which {app:Tr} inside a row template cannot do.
+    /// </summary>
+    public sealed partial class RepositoryRow(string path, SettingsViewModel owner) : ObservableObject
+    {
+        public string Path { get; } = path;
+
+        public string RemoveLabel => Localization.Strings["setRepoRemove"];
+
+        [RelayCommand]
+        private void Remove() => owner.RemoveRepository(this);
+
+        public void Retranslate() => OnPropertyChanged(nameof(RemoveLabel));
+    }
+
     // ---- what the page reports --------------------------------------------------------------
 
     [ObservableProperty] public partial string? Error { get; set; }
@@ -216,6 +310,11 @@ public partial class SettingsViewModel : ViewModelBase
                 Jira = jira,
                 WorkItemSource = source,
                 Appearance = CurrentAppearance(),
+
+                // Carried across for the reason the comment above gives. The local repositories
+                // are edited lower down this same page and saved on their own, so leaving them
+                // out here would erase them whenever a connection was tested.
+                Repositories = [.. Repositories.Select(r => r.Path)],
             };
             SecretStore.SaveSettings(settings);
 
@@ -339,6 +438,10 @@ public partial class SettingsViewModel : ViewModelBase
     {
         base.OnLanguageChanged();
         NoteTokensChanged();
+
+        // Each repository row renders its own button text, and a plain class cannot be told the
+        // language changed, so every row is asked to re-read.
+        foreach (var row in Repositories) row.Retranslate();
 
         // The token-kind names are translated, so raising them replaces the ComboBox's
         // ItemsSource - which resets its selection to -1 and writes that back through the

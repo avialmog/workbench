@@ -40,6 +40,11 @@ public sealed class Session
     /// token made before this tab existed will not have it, and the tab says so in the server's
     /// own words rather than appearing to be empty.
     /// </summary>
+    /// <remarks>
+    /// Named for Azure DevOps' own term. The repositories on this machine are a separate thing
+    /// entirely, read by running git rather than over HTTP, and they are reached through
+    /// <see cref="Workbench.Core.LocalGit"/> rather than through this.
+    /// </remarks>
     public AzureDevOpsClient? Git => Pipelines;
 
     public bool HasWorkItems => WorkItems is not null;

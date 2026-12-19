@@ -39,31 +39,25 @@ public enum PullRequestSignal
 /// Colours the signal glyph, on the same terms as the pipeline outcomes: only the glyph is
 /// coloured and the words beside it stay in the theme's own text ink, so a row reads the same for
 /// someone who cannot tell the red from the green and survives being printed in black and white.
-/// The tones are deliberately the same five as <see cref="OutcomeBrushConverter"/> - a green that
-/// means "fine" on one tab and a different green on the next is a worse interface than one colour
-/// used twice.
+/// The tones come from <see cref="StatusPalette"/>, which all three of these converters read -
+/// a green that means "fine" on one tab and a different green on the next is a worse interface
+/// than one colour used twice.
 /// </summary>
 public sealed class PullRequestSignalBrushConverter : IValueConverter
 {
     public static readonly PullRequestSignalBrushConverter Instance = new();
 
-    private static readonly IBrush Good = new SolidColorBrush(Color.Parse("#2DA44E"));
-    private static readonly IBrush Attention = new SolidColorBrush(Color.Parse("#BF8700"));
-    private static readonly IBrush Bad = new SolidColorBrush(Color.Parse("#E5534B"));
-    private static readonly IBrush Live = new SolidColorBrush(Color.Parse("#4C8DF6"));
-    private static readonly IBrush Quiet = new SolidColorBrush(Color.Parse("#8C959F"));
-
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
         value is PullRequestSignal signal
             ? signal switch
             {
-                PullRequestSignal.Approved => Good,
-                PullRequestSignal.WaitingForAuthor => Attention,
-                PullRequestSignal.Blocked => Bad,
-                PullRequestSignal.Open => Live,
-                _ => Quiet,
+                PullRequestSignal.Approved => StatusPalette.Good,
+                PullRequestSignal.WaitingForAuthor => StatusPalette.Attention,
+                PullRequestSignal.Blocked => StatusPalette.Bad,
+                PullRequestSignal.Open => StatusPalette.Live,
+                _ => StatusPalette.Quiet,
             }
-            : Quiet;
+            : StatusPalette.Quiet;
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
         throw new NotSupportedException();

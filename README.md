@@ -3,9 +3,9 @@
 [![build](https://github.com/avialmog/workbench/actions/workflows/build.yml/badge.svg)](https://github.com/avialmog/workbench/actions/workflows/build.yml)
 
 A desktop window onto your work: the items assigned to you, the pull requests waiting on your
-review, and the pipeline runs going past, in three lists that refresh themselves. Work items come
-from **Azure DevOps or Jira**, whichever you pick; pull requests and pipelines come from Azure
-DevOps, since Jira has neither.
+review, the pipeline runs going past, and the state of the repositories on your own machine. Work
+items come from **Azure DevOps or Jira**, whichever you pick; pull requests and pipelines come
+from Azure DevOps, since Jira has neither; the local repositories come from running git.
 
 Built with .NET 8 and [Avalonia](https://avaloniaui.net) — a native window, no browser engine
 bundled, cross-platform except for the token store, which is Windows DPAPI.
@@ -104,12 +104,51 @@ running build ticks without going back to the server — a run's duration is com
 start — and the tab itself carries a badge with the number of runs still in flight, which is the
 one figure worth seeing without switching to the tab.
 
+**Local repositories.** The repositories on this machine: the branch you are on and how far it
+has drifted from its upstream, what is staged, what is changed, what is untracked, the recent
+history, and every branch — the ones here and the ones that are only on the server. From it you
+can stage and unstage, commit, fetch, pull, push, and start, switch to, rename or delete a
+branch. The tab carries a badge with the number of uncommitted paths.
+
+Nothing here reimplements git. Every one of those is the git executable, run on this machine with
+your config, your hooks and your credential helper, so nothing this tab shows can disagree with
+what the same repository shows in a shell — and no token is involved, because nothing goes
+through Azure DevOps. Which repositories it offers is a list you keep in Settings; a path is put
+through `git rev-parse --show-toplevel` before it joins the list, so pointing at any folder inside
+a repository adds the repository, and the same one cannot arrive twice under two spellings.
+
+Four decisions are worth stating, because each one is a thing the tab deliberately will not do:
+
+- **It does not discard anything.** It stages, commits, fetches, fast-forwards, pushes, and moves
+  between branches. There is no reset, no discard, no force-push, no amend. Every one of those is
+  either recoverable or refused.
+- **Pull is `--ff-only`.** A plain pull on diverged history starts a merge or a rebase, and if
+  that stops on a conflict the person is left mid-operation by a button they pressed to catch up.
+  Fast-forward only either moves the branch or refuses and explains, and refusing is a state
+  anyone can get out of.
+- **The push asks first**, and the question names the branch, the destination and the number of
+  commits — "push?" is a question nobody can answer. A branch with no upstream is pushed with
+  `--set-upstream origin <branch>` rather than a bare `git push`, whose meaning depends on a
+  `push.default` this program does not own.
+- **Deleting a branch asks twice, and only when git does.** `git branch -d` refuses a branch whose
+  commits are merged nowhere else; that refusal is the protection, so it is never bypassed by
+  default. When it happens, git's own sentence stays on screen and a second, differently worded
+  question offers the force — which is the one irreversible thing this program can be asked to do.
+
+Branch names are not validated against a pattern written here. They go through
+`git check-ref-format --branch`, because the rules are longer than they look — no `..`, no
+trailing `.lock`, no control characters, and a handful more — and a pattern written from memory
+would reject names git accepts.
+
 Auto-refresh re-reads the pipeline runs and the pull requests on an interval. It deliberately
 does not re-read work items, and the line between them is the cost of asking. A pull request list
 is one request with the filtering done server-side, and a review queue that only updates when you
 remember to press a button is a review queue you hear about late. A work item query is two round
 trips plus a WIQL evaluation against a shared server, for rows that change on human time scales —
-not something to do every thirty seconds unasked.
+not something to do every thirty seconds unasked. The local repository is left out for a
+different reason: reading it means starting processes on this machine, and a tab that runs git
+every thirty seconds whether or not anyone is looking at it is a tab that fights your own shell
+for the index lock.
 
 ## Hebrew
 
@@ -284,16 +323,22 @@ paste into a bug report unread.
 
 | Project | What is in it |
 | --- | --- |
-| `Workbench.Core` | Both tracker clients, the query builders, the models, the token store. No UI. |
-| `Workbench.Core.Tests` | 187 tests, no network and no token. |
-| `Workbench.App.Tests` | 14 tests over the two string tables and the XAML that reads them. |
+| `Workbench.Core` | Both tracker clients, the query builders, the models, the token store, the git runner. No UI. |
+| `Workbench.Core.Tests` | 256 tests. No network and no token; the git ones build throwaway repositories in the temp folder. |
+| `Workbench.App.Tests` | 23 tests over the two string tables, the XAML that reads them, and the branch list's selection. |
 | `Workbench.App` | The Avalonia window. |
 | `Directory.Build.props` | The target framework and language version for all four, and why they are what they are. |
 
 ### On the tests
 
-They run the client's whole parse path against a stub transport, so the chunking, the ordering,
-the field flattening and the error handling are all exercised for real. What they cannot prove is
+Most of them run the client's whole parse path against a stub transport, so the chunking, the
+ordering, the field flattening and the error handling are all exercised for real. The git tests
+are the exception and run the real thing: they build a repository in a new temporary folder,
+commit to it, branch it and delete those branches, and throw it away afterwards. They touch no
+repository anyone owns and run no command that reaches a network. That half cannot be stubbed and
+be worth anything — the encoding of the pipes, the handling of a non-zero exit, whether a path
+with a space or a Hebrew name survives the round trip, are exactly the things that work on one
+machine and fail on the next. What they cannot prove is
 that any particular server answers in exactly the shape they feed it: those payloads are written
 from Microsoft's published schemas, not captured from a live organization. That is why the client
 reports the server's own error text rather than replacing it with a message of its own — Azure
@@ -317,6 +362,14 @@ Three things the tests exist to hold down, all of which look like bugs and are n
   array while its own sample shows the envelope. Rather than bet on which half of the page is
   right, the client reads both — and the array half is the one no other resource would have
   covered.
+- `git status --porcelain=v2` spends **two NUL-terminated fields on one file** when that file was
+  renamed. Read as one, the original path becomes a phantom entry in the list — a file that does
+  not exist, offered for staging — and consuming it without advancing past it makes the next
+  rename disappear instead.
+- `git restore --staged` **fails in a repository with no commits**: `--staged` restores the index
+  from HEAD, and there is not one yet. It is the newer spelling and this was written with it
+  first; plain `reset` given a path has no source to resolve and simply works. The test that runs
+  real git is what said so — reading both manual pages did not.
 - In JQL, the backslash in a search term has to be escaped **before** the quote, not after.
   Doing it the other way produces `\\"` for a trailing backslash, where the backslash's own
   escape then swallows the quote's. Nothing throws; the search just quietly matches the wrong

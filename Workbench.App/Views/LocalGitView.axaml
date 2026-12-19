@@ -1,0 +1,258 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Workbench.App.ViewModels"
+             xmlns:app="using:Workbench.App"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="640"
+             x:Class="Workbench.App.Views.LocalGitView"
+             x:DataType="vm:LocalGitViewModel">
+
+  <UserControl.Resources>
+    <app:ChangeSignalBrushConverter x:Key="ChangeBrush" />
+  </UserControl.Resources>
+
+  <Grid ColumnDefinitions="300,*">
+
+    <Border Grid.Column="0" Classes="sidebar">
+      <ScrollViewer>
+        <StackPanel Spacing="14">
+
+          <StackPanel Spacing="6">
+            <TextBlock Text="{app:Tr lgRepository}" Classes="label" />
+            <ComboBox HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding Repositories}"
+                      SelectedIndex="{Binding RepositoryIndex}"
+                      IsVisible="{Binding HasRepositories}">
+              <ComboBox.ItemTemplate>
+                <!-- The folder's name to read, the whole path in the tooltip: two checkouts of
+                     one repository share a last segment and only the path tells them apart. -->
+                <DataTemplate x:DataType="vm:LocalGitViewModel+RepositoryChoice">
+                  <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding Path}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock Text="{app:Tr lgNoRepositoriesHint}" Classes="hint"
+                       IsVisible="{Binding !HasRepositories}" />
+          </StackPanel>
+
+          <StackPanel Spacing="6" IsVisible="{Binding HasRepository}">
+            <TextBlock Text="{app:Tr lgBranch}" Classes="label" />
+            <TextBlock Text="{Binding BranchLabel}" FontWeight="SemiBold"
+                       TextTrimming="CharacterEllipsis" />
+            <!-- The upstream and the two distances read as one fact about where this branch
+                 stands, so they sit together rather than in separate labelled rows. -->
+            <TextBlock Text="{Binding UpstreamLabel}" Classes="subtle" FontSize="12"
+                       TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="{Binding DistanceLabel}" Classes="subtle" FontSize="12" />
+            <SelectableTextBlock Text="{Binding CommitLabel}" Classes="code" />
+          </StackPanel>
+
+          <StackPanel Spacing="6" IsVisible="{Binding HasRepository}">
+            <TextBlock Text="{app:Tr lgBranches}" Classes="label" />
+
+            <!-- The branches here and the ones only on the server, in one list, because that is
+                 the question being asked: which branches are there. A selection and buttons
+                 rather than a list that acts on being changed - switching branch is not
+                 something to do because a list was brushed past. -->
+            <ListBox ItemsSource="{Binding Branches}"
+                     SelectedItem="{Binding SelectedBranch}"
+                     MinHeight="96" MaxHeight="230">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:LocalGitViewModel+BranchRow">
+                  <Grid ColumnDefinitions="20,*" ToolTip.Tip="{Binding Tip}">
+                    <TextBlock Grid.Column="0" Text="{Binding Glyph}" VerticalAlignment="Center"
+                               Foreground="{Binding Signal, Converter={StaticResource ChangeBrush}}" />
+                    <StackPanel Grid.Column="1">
+                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                      <!-- Where it is, in words. The glyph's colour says the same thing and is
+                           never the only thing saying it. -->
+                      <TextBlock Text="{Binding Note}" Classes="subtle" FontSize="11"
+                                 TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+
+            <TextBox Text="{Binding BranchName}"
+                     PlaceholderText="{app:Tr lgBranchNamePlaceholder}" />
+
+            <Grid ColumnDefinitions="*,8,*" RowDefinitions="Auto,8,Auto">
+              <Button Grid.Row="0" Grid.Column="0" HorizontalAlignment="Stretch"
+                      Content="{app:Tr lgNewBranch}"
+                      Command="{Binding CreateBranchCommand}"
+                      IsEnabled="{Binding CanCreateBranch}" />
+              <Button Grid.Row="0" Grid.Column="2" HorizontalAlignment="Stretch"
+                      Content="{app:Tr lgRename}"
+                      Command="{Binding RenameSelectedCommand}"
+                      IsEnabled="{Binding CanRenameSelected}" />
+              <!-- One button, two words: a branch that is here is switched to, one that is only
+                   on the server has to be made local first. -->
+              <Button Grid.Row="2" Grid.Column="0" HorizontalAlignment="Stretch"
+                      Content="{Binding SwitchLabel}"
+                      Command="{Binding SwitchToSelectedCommand}"
+                      IsEnabled="{Binding CanSwitchToSelected}" />
+              <Button Grid.Row="2" Grid.Column="2" HorizontalAlignment="Stretch"
+                      Content="{app:Tr lgDelete}"
+                      Command="{Binding RequestDeleteCommand}"
+                      IsEnabled="{Binding CanDeleteSelected}" />
+            </Grid>
+          </StackPanel>
+
+          <StackPanel Spacing="6" IsVisible="{Binding HasRepository}">
+            <TextBlock Text="{app:Tr lgRemote}" Classes="label" />
+            <Button Content="{app:Tr lgFetch}" HorizontalAlignment="Stretch"
+                    Command="{Binding FetchCommand}" IsEnabled="{Binding CanAct}"
+                    ToolTip.Tip="{app:Tr lgFetchTip}" />
+            <Button Content="{app:Tr lgPull}" HorizontalAlignment="Stretch"
+                    Command="{Binding PullCommand}" IsEnabled="{Binding CanPull}"
+                    ToolTip.Tip="{app:Tr lgPullTip}" />
+            <Button Content="{app:Tr lgPush}" HorizontalAlignment="Stretch"
+                    Command="{Binding RequestPushCommand}" IsEnabled="{Binding CanPush}" />
+            <SelectableTextBlock Text="{Binding PushCommandText}" Classes="code"
+                                 TextWrapping="Wrap"
+                                 ToolTip.Tip="{app:Tr lgPushCommandTip}" />
+          </StackPanel>
+
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+
+    <DockPanel Grid.Column="1">
+
+      <Border DockPanel.Dock="Top" Classes="statusbar">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <TextBlock Grid.Column="0" Text="{Binding Status}" VerticalAlignment="Center" />
+          <ProgressBar Grid.Column="1" Classes="thin" IsIndeterminate="True" Margin="12,0"
+                       IsVisible="{Binding IsBusy}" />
+          <Button Grid.Column="2" Content="{app:Tr lgRefresh}"
+                  Command="{Binding LoadCommand}" IsEnabled="{Binding HasRepositories}" />
+        </Grid>
+      </Border>
+
+      <Border DockPanel.Dock="Top" Classes="error"
+              IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <SelectableTextBlock Text="{Binding Error}" TextWrapping="Wrap" Classes="code" />
+      </Border>
+
+      <!-- What git said when it worked. "Everything up-to-date" is the answer to "why did
+           nothing happen", and a window that swallows it leaves that question unanswered. -->
+      <Border DockPanel.Dock="Top" Classes="confirm"
+              IsVisible="{Binding Notice, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <SelectableTextBlock Text="{Binding Notice}" TextWrapping="Wrap" Classes="code" />
+      </Border>
+
+      <!-- The two things worth stopping for: the push, which other people see, and deleting a
+           branch, which cannot be undone. The button says which one it is rather than "OK". -->
+      <Border DockPanel.Dock="Top" Classes="confirm"
+              IsVisible="{Binding Pending, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <Grid ColumnDefinitions="*,Auto,Auto">
+          <TextBlock Grid.Column="0" Text="{Binding Pending}" TextWrapping="Wrap"
+                     VerticalAlignment="Center" />
+          <Button Grid.Column="1" Margin="12,0,8,0" Content="{Binding PendingLabel}"
+                  Command="{Binding ConfirmPendingCommand}" />
+          <Button Grid.Column="2" Content="{app:Tr lgCancel}"
+                  Command="{Binding CancelPendingCommand}" />
+        </Grid>
+      </Border>
+
+      <!-- The commit box is docked to the bottom rather than placed under the file list, so it
+           keeps its place as the list grows and shrinks. -->
+      <Border DockPanel.Dock="Bottom" Classes="statusbar" IsVisible="{Binding HasRepository}">
+        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+          <TextBox Grid.Row="0" Grid.Column="0" Margin="0,0,12,0"
+                   Text="{Binding CommitMessage}"
+                   AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="90"
+                   PlaceholderText="{app:Tr lgCommitMessage}" />
+          <Button Grid.Row="0" Grid.Column="1" Content="{app:Tr lgCommit}"
+                  VerticalAlignment="Top" MinWidth="110"
+                  Command="{Binding CommitCommand}" IsEnabled="{Binding CanCommit}" />
+          <StackPanel Grid.Row="1" Grid.Column="0" Orientation="Horizontal" Spacing="8"
+                      Margin="0,8,0,0">
+            <Button Content="{app:Tr lgStageAll}" Command="{Binding StageAllCommand}"
+                    IsEnabled="{Binding CanStageAll}" />
+            <Button Content="{app:Tr lgUnstageAll}" Command="{Binding UnstageAllCommand}"
+                    IsEnabled="{Binding CanUnstageAll}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <Grid RowDefinitions="*,Auto,180">
+
+        <DockPanel Grid.Row="0">
+          <Border DockPanel.Dock="Top" Classes="columns">
+            <Grid ColumnDefinitions="26,200,*,140">
+              <TextBlock Grid.Column="1" Text="{app:Tr lgColState}" />
+              <TextBlock Grid.Column="2" Text="{app:Tr lgColPath}" />
+            </Grid>
+          </Border>
+
+          <ListBox ItemsSource="{Binding Changes}" Classes="rows">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:LocalGitViewModel+ChangeRow">
+                <Grid ColumnDefinitions="26,200,*,140">
+
+                  <!-- The glyph carries the colour; the words beside it carry the meaning. -->
+                  <TextBlock Grid.Column="0" Text="{Binding Glyph}" FontSize="15"
+                             Foreground="{Binding Signal, Converter={StaticResource ChangeBrush}}" />
+
+                  <TextBlock Grid.Column="1" Text="{Binding StateText}"
+                             TextTrimming="CharacterEllipsis"
+                             ToolTip.Tip="{Binding StateText}" />
+
+                  <TextBlock Grid.Column="2" Text="{Binding Path}"
+                             TextTrimming="CharacterEllipsis"
+                             ToolTip.Tip="{Binding Path}" />
+
+                  <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6"
+                              HorizontalAlignment="Right">
+                    <Button Classes="link" Content="{Binding StageLabel}"
+                            Command="{Binding StageCommand}" IsVisible="{Binding CanStage}" />
+                    <Button Classes="link" Content="{Binding UnstageLabel}"
+                            Command="{Binding UnstageCommand}" IsVisible="{Binding CanUnstage}" />
+                  </StackPanel>
+
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+
+        <GridSplitter Grid.Row="1" Height="4" ResizeDirection="Rows"
+                      Background="{DynamicResource CardStrokeColorDefaultBrush}" />
+
+        <DockPanel Grid.Row="2">
+          <Border DockPanel.Dock="Top" Classes="columns">
+            <Grid ColumnDefinitions="80,*,150,90">
+              <TextBlock Grid.Column="0" Text="{app:Tr lgColCommit}" />
+              <TextBlock Grid.Column="1" Text="{app:Tr lgColSubject}" />
+              <TextBlock Grid.Column="2" Text="{app:Tr lgColAuthor}" />
+              <TextBlock Grid.Column="3" Text="{app:Tr lgColWhen}" />
+            </Grid>
+          </Border>
+
+          <ListBox ItemsSource="{Binding History}" Classes="rows">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:LocalGitViewModel+CommitRow">
+                <Grid ColumnDefinitions="80,*,150,90">
+                  <TextBlock Grid.Column="0" Text="{Binding Commit.ShortHash}"
+                             FontFamily="Consolas, Menlo, monospace" Classes="subtle" />
+                  <TextBlock Grid.Column="1" Text="{Binding Commit.Subject}"
+                             TextTrimming="CharacterEllipsis"
+                             ToolTip.Tip="{Binding Commit.Subject}" />
+                  <TextBlock Grid.Column="2" Text="{Binding Commit.Author}" Classes="subtle"
+                             TextTrimming="CharacterEllipsis" />
+                  <TextBlock Grid.Column="3" Text="{Binding When}" Classes="subtle"
+                             ToolTip.Tip="{Binding Exact}" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+
+      </Grid>
+
+    </DockPanel>
+  </Grid>
+</UserControl>
