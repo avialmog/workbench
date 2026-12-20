@@ -14,11 +14,24 @@ public sealed record Settings
 
     public JiraConnection Jira { get; init; } = new("", "", "");
 
+    /// <summary>
+    /// How the window looks. Saved with everything else but changed on its own: the settings page
+    /// writes it the moment it is picked, because nothing about a theme needs testing first.
+    /// </summary>
+    public Appearance Appearance { get; init; } = new();
+
     /// <summary>Which tracker the work items list reads from.</summary>
     public WorkItemSourceKind WorkItemSource { get; init; } = WorkItemSourceKind.AzureDevOps;
 
-    /// <summary>How the window is coloured. A file from before this existed reads as System.</summary>
-    public AppTheme Theme { get; init; } = AppTheme.System;
+    /// <summary>
+    /// The local repositories the Local tab offers, as absolute paths to their roots.
+    ///
+    /// Roots rather than whatever folder was typed: the path is put through
+    /// <see cref="LocalGit.ResolveRootAsync"/> before it is added, so a subdirectory of a
+    /// repository becomes the repository and the same one cannot be in this list twice under
+    /// two spellings.
+    /// </summary>
+    public IReadOnlyList<string> Repositories { get; init; } = [];
 
     /// <summary>
     /// Whether the chosen work item source is ready to be used. Note that this is not the same
@@ -32,4 +45,22 @@ public sealed record Settings
 
     [JsonIgnore]
     public bool PipelinesConfigured => Azure.IsConfigured && SecretStore.Has(SecretStore.AzureToken);
+
+    /// <summary>
+    /// Written out rather than left to the record, because a record compares each member with
+    /// the default comparer and the default comparer for a list is reference equality. Two
+    /// settings objects holding two equal lists of the same repositories were therefore
+    /// unequal, which quietly breaks every "has anything changed?" question asked of this type -
+    /// including the round-trip test, which is how it was found.
+    /// </summary>
+    public bool Equals(Settings? other) =>
+        other is not null &&
+        Azure == other.Azure &&
+        Jira == other.Jira &&
+        Appearance == other.Appearance &&
+        WorkItemSource == other.WorkItemSource &&
+        Repositories.SequenceEqual(other.Repositories);
+
+    public override int GetHashCode() =>
+        HashCode.Combine(Azure, Jira, Appearance, WorkItemSource, Repositories.Count);
 }

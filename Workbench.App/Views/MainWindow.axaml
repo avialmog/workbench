@@ -57,6 +57,31 @@
 
     <TabControl SelectedIndex="{Binding SelectedTab}">
       <TabItem Header="{app:Tr tabWorkItems}" Content="{Binding WorkItems}" />
+      <TabItem Content="{Binding PullRequests}">
+        <TabItem.Header>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="{app:Tr tabPullRequests}" VerticalAlignment="Center" />
+            <!-- How many of the loaded pull requests are waiting for this person to vote, which
+                 is the one figure on this tab worth seeing without opening it. -->
+            <Border Classes="pill" IsVisible="{Binding PullRequests.HasWaitingOnYou}">
+              <TextBlock Text="{Binding PullRequests.WaitingOnYouCount}" />
+            </Border>
+          </StackPanel>
+        </TabItem.Header>
+      </TabItem>
+      <TabItem Content="{Binding LocalGit}">
+        <TabItem.Header>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="{app:Tr tabLocalGit}" VerticalAlignment="Center" />
+            <!-- How many paths are uncommitted in the repository being shown. The same reasoning
+                 as the other two badges: it is the figure worth seeing without switching tab. -->
+            <Border Classes="pill" IsVisible="{Binding LocalGit.HasPending}">
+              <TextBlock Text="{Binding LocalGit.PendingCount}" />
+            </Border>
+          </StackPanel>
+        </TabItem.Header>
+      </TabItem>
+
       <TabItem Content="{Binding Pipelines}">
         <TabItem.Header>
           <StackPanel Orientation="Horizontal" Spacing="8">

@@ -2,9 +2,10 @@
 
 [![build](https://github.com/avialmog/workbench/actions/workflows/build.yml/badge.svg)](https://github.com/avialmog/workbench/actions/workflows/build.yml)
 
-A desktop window onto your work: the items assigned to you and the pipeline runs going past, in
-two lists that refresh themselves. Work items come from **Azure DevOps or Jira**, whichever you
-pick; pipelines come from Azure DevOps, since Jira has none.
+A desktop window onto your work: the items assigned to you, the pull requests waiting on your
+review, the pipeline runs going past, and the state of the repositories on your own machine. Work
+items come from **Azure DevOps or Jira**, whichever you pick; pull requests and pipelines come
+from Azure DevOps, since Jira has neither; the local repositories come from running git.
 
 Built with .NET 8 and [Avalonia](https://avaloniaui.net) — a native window, no browser engine
 bundled, cross-platform except for the token store, which is Windows DPAPI.
@@ -97,6 +98,42 @@ Give it a name and **Save query** keeps it in the sidebar, to run with one click
 under the same name replaces it. Saved queries are kept per tracker, as plain text in
 `%LOCALAPPDATA%\Workbench\queries.json`.
 
+**Pull requests.** Every pull request in the project, across all of its repositories, filterable
+by whose they are — waiting for your review, opened by you, everyone's — by state, and by
+repository. The tab carries a badge with the number waiting for *your* vote, which is the figure
+worth keeping an eye on without switching to the tab.
+
+Three things about that badge are decisions rather than details:
+
+- Azure DevOps puts a pull request's **author in its own reviewers list**, with no vote. So
+  "waiting for my vote" counts every pull request you opened yourself unless the author is
+  excluded by id — and the badge then reads as a queue of other people's work when it is your own.
+- A **draft** is not asking for anything yet, so it is not waiting for anybody.
+- It is counted from the rows already loaded rather than by asking the server a second question.
+  So with the scope set to everyone's pull requests it is the number among *those*, not a
+  project-wide total. That is the honest reading of a badge computed from a list, and a second
+  request on every refresh — with its own paging and its own way to fail — buys a number nobody
+  asked for.
+
+The filters are all `searchCriteria` on the one request, which is also why there is **no title
+search and no "hide drafts"**: the API offers neither, and doing them to the rows after they
+arrive would turn the count under the list from the project's count into a count of a page.
+
+Identity is the part worth knowing about. Two of the three scopes ask about a person, and the API
+identifies a person by id rather than by name — so the program asks `connectionData` who the
+token belongs to and sends that id. If the server answers without one, the scope is **not sent**:
+a request with the identity criterion silently dropped comes back with the whole project's pull
+requests, which looks entirely plausible and is the wrong answer. The request as it goes on the
+wire is printed under the filters, identity id included, because that id is the one part of it
+nobody can check by eye — the API documents these criteria as taking "this identity" without
+saying which of an identity's several ids it means.
+
+One column folds several facts into one word, and the order is a priority rather than a set: a
+pull request can be a draft with a conflict and two approvals at once. Closed states come first,
+because nothing else matters about a completed pull request; then draft, because a draft's
+conflicts are its author's business; then a rejection, a conflict, a request for changes, and
+only then the count of approvals. The reviewers and their individual votes are in the tooltip.
+
 **Pipelines.** The most recent runs, newest first, filterable by pipeline and by person. Double-click
 a run to open it in place: its version, its parameters, and every stage, job and step with the
 errors it reported. The elapsed time of a
@@ -108,9 +145,51 @@ one figure worth seeing without switching to the tab.
 name, and the variables marked *Settable at queue time*, which is what a classic pipeline has. Only
 the ones you change are sent, and the request is never repeated on its own: twice would be two runs.
 
-Auto-refresh re-reads the pipeline runs on an interval. It deliberately does not re-read work
-items: those change on human time scales, and the query behind them is two round trips plus a
-WIQL evaluation, which is not something to do to a shared server every thirty seconds unasked.
+**Local repositories.** The repositories on this machine: the branch you are on and how far it
+has drifted from its upstream, what is staged, what is changed, what is untracked, the recent
+history, and every branch — the ones here and the ones that are only on the server. From it you
+can stage and unstage, commit, fetch, pull, push, and start, switch to, rename or delete a
+branch. The tab carries a badge with the number of uncommitted paths.
+
+Nothing here reimplements git. Every one of those is the git executable, run on this machine with
+your config, your hooks and your credential helper, so nothing this tab shows can disagree with
+what the same repository shows in a shell — and no token is involved, because nothing goes
+through Azure DevOps. Which repositories it offers is a list you keep in Settings; a path is put
+through `git rev-parse --show-toplevel` before it joins the list, so pointing at any folder inside
+a repository adds the repository, and the same one cannot arrive twice under two spellings.
+
+Four decisions are worth stating, because each one is a thing the tab deliberately will not do:
+
+- **It does not discard anything.** It stages, commits, fetches, fast-forwards, pushes, and moves
+  between branches. There is no reset, no discard, no force-push, no amend. Every one of those is
+  either recoverable or refused.
+- **Pull is `--ff-only`.** A plain pull on diverged history starts a merge or a rebase, and if
+  that stops on a conflict the person is left mid-operation by a button they pressed to catch up.
+  Fast-forward only either moves the branch or refuses and explains, and refusing is a state
+  anyone can get out of.
+- **The push asks first**, and the question names the branch, the destination and the number of
+  commits — "push?" is a question nobody can answer. A branch with no upstream is pushed with
+  `--set-upstream origin <branch>` rather than a bare `git push`, whose meaning depends on a
+  `push.default` this program does not own.
+- **Deleting a branch asks twice, and only when git does.** `git branch -d` refuses a branch whose
+  commits are merged nowhere else; that refusal is the protection, so it is never bypassed by
+  default. When it happens, git's own sentence stays on screen and a second, differently worded
+  question offers the force — which is the one irreversible thing this program can be asked to do.
+
+Branch names are not validated against a pattern written here. They go through
+`git check-ref-format --branch`, because the rules are longer than they look — no `..`, no
+trailing `.lock`, no control characters, and a handful more — and a pattern written from memory
+would reject names git accepts.
+
+Auto-refresh re-reads the pipeline runs and the pull requests on an interval. It deliberately
+does not re-read work items, and the line between them is the cost of asking. A pull request list
+is one request with the filtering done server-side, and a review queue that only updates when you
+remember to press a button is a review queue you hear about late. A work item query is two round
+trips plus a WIQL evaluation against a shared server, for rows that change on human time scales —
+not something to do every thirty seconds unasked. The local repository is left out for a
+different reason: reading it means starting processes on this machine, and a tab that runs git
+every thirty seconds whether or not anyone is looking at it is a tab that fights your own shell
+for the index lock.
 
 **Searching and sorting a list.** The box above each list narrows the rows as you type, matching
 every word against every column. Clicking a heading sorts by it, and clicking again reverses it.
@@ -120,10 +199,12 @@ filters in the sidebar: with the list capped at 400 items, a search here can mis
 
 ## Themes
 
-Settings offers six: same as Windows, Light, Dark, Midnight, Forest and Sand. A choice applies at
-once and is remembered. The coloured ones are small palettes laid over Light or Dark, in
-[`Themes.cs`](Workbench.App/Themes.cs); a test holds each to a readable contrast. The settings file
-stores a theme by number, so a new one goes on the end of `AppTheme`.
+**Appearance** in Settings offers six themes: Follow the system, Light, Dark, Midnight, Forest and
+Sand, and six accent colours. A choice applies at once and is remembered. The coloured themes are
+small palettes laid over Light or Dark, in [`Themes.cs`](Workbench.App/Themes.cs), and bring
+their own accent, so the accent choice applies to the other three; a test holds each to a readable
+contrast. The settings file stores a theme by number, so a new one goes on the end of
+`ThemeChoice`.
 
 ## Hebrew
 
@@ -164,9 +245,12 @@ moves the culture with it.
 Run the app. It opens on **Settings** when nothing is configured.
 
 **For Azure DevOps**, go to **User settings → Personal access tokens** and create a token with
-**Read** access to **Work Items** and to **Build**. Give Work Items **Read & write** instead to
-create and edit items from here, and Build **Read & execute** to start pipelines; nothing else writes. The list
-of people also needs **Project and Team: Read**. Fill in the organization and project, paste the token, and press **Test and save**.
+**Read** access to **Work Items**, to **Build** and to **Code**. Code is the one the pull requests
+need: a token made before that tab existed will not carry it, and then that tab alone fails — in
+Azure DevOps' own words, while everything else keeps working. Give Work Items **Read & write**
+instead to create and edit items from here, and Build **Read & execute** to start pipelines;
+nothing else writes. The list of people also needs **Project and Team: Read**. Fill in the
+organization and project, paste the token, and press **Test and save**.
 
 **For Jira**, create an API token at [id.atlassian.com](https://id.atlassian.com) under
 **Security → API tokens**. Jira Cloud authenticates on the pair, so the token only works beside
@@ -212,8 +296,40 @@ dotnet run --project Workbench.App
 ```
 
 For an on-premises Azure DevOps Server, replace the server address with the collection's host and
-path, such as `https://tfs.example.local/tfs`. The API version used, 7.1, is the newest that both
-the hosted service and Server 2022 answer.
+path, such as `https://tfs.example.local/tfs`.
+
+### On the API version
+
+Calls go out at API version **7.1** — but that is not the whole story, and the sentence that used
+to stand here ("the newest that both the hosted service and Server 2022 answer") was the
+assumption that failed. The `-preview` flag belongs to each individual *resource*, not to the API
+as a whole. A server can answer most of 7.1 plainly and still hold one resource back:
+
+```
+400: The requested version "7.1" of the resource is under preview. The -preview flag must
+be supplied in the api-version for such requests. For example: "7.1-preview"
+```
+
+Because the first call the program makes is `connectionData`, one such resource was enough for
+nothing to work at all. The client now sends at the released version and, on that one refusal —
+recognised by the server's own wording — asks again for the same resource with `7.1-preview`,
+then remembers it so later calls go straight there. Per resource rather than per connection,
+because a preview version can itself be refused once its resource has reached general
+availability.
+
+There is nothing to configure and no version to choose: the client adapts to whatever the
+organization or server in front of it will serve. Two things it does **not** do. It will not
+retry anything else — one 400, matched on the server's own wording, one repeat — because
+re-sending a request that failed for any other reason cannot mend it. And it cannot help a server
+too old for 7.1 at any suffix, which announces itself with an *out of range* error rather than
+this one; [Microsoft's version table](https://learn.microsoft.com/en-us/azure/devops/integrate/concepts/rest-api-versioning?view=azure-devops)
+lists Server 2022 as topping out at 7.0, and moving `ApiVersion` in
+[`Connection.cs`](Workbench.Core/Connection.cs) to `7.0` is the change such a server needs.
+
+Azure DevOps errors end with the resource they came from, as in `(asking for connectionData)`.
+"The requested version of the resource is under preview" is the same sentence whichever resource
+refused, so without the name a report of one cannot be traced back to the call that caused it —
+which is exactly how this bug arrived.
 
 ## One executable
 
@@ -266,16 +382,22 @@ paste into a bug report unread.
 
 | Project | What is in it |
 | --- | --- |
-| `Workbench.Core` | Both tracker clients, the query builder, the models, the token store. No UI. |
-| `Workbench.Core.Tests` | 173 tests, no network and no token. |
-| `Workbench.App.Tests` | 42 tests over the string tables and the XAML that reads them, the themes, editing, and searching and sorting. |
+| `Workbench.Core` | Both tracker clients, the query builders, the models, the token store, the git runner. No UI. |
+| `Workbench.Core.Tests` | 307 tests. No network and no token; the git ones build throwaway repositories in the temp folder. |
+| `Workbench.App.Tests` | 63 tests over the two string tables and the XAML that reads them, the themes, editing, searching and sorting, and the branch list's selection. |
 | `Workbench.App` | The Avalonia window. |
 | `Directory.Build.props` | The target framework and language version for all four, and why they are what they are. |
 
 ### On the tests
 
-They run the client's whole parse path against a stub transport, so the chunking, the ordering,
-the field flattening and the error handling are all exercised for real. What they cannot prove is
+Most of them run the client's whole parse path against a stub transport, so the chunking, the
+ordering, the field flattening and the error handling are all exercised for real. The git tests
+are the exception and run the real thing: they build a repository in a new temporary folder,
+commit to it, branch it and delete those branches, and throw it away afterwards. They touch no
+repository anyone owns and run no command that reaches a network. That half cannot be stubbed and
+be worth anything — the encoding of the pipes, the handling of a non-zero exit, whether a path
+with a space or a Hebrew name survives the round trip, are exactly the things that work on one
+machine and fail on the next. What they cannot prove is
 that any particular server answers in exactly the shape they feed it: those payloads are written
 from Microsoft's published schemas, not captured from a live organization. That is why the client
 reports the server's own error text rather than replacing it with a message of its own — Azure
@@ -291,6 +413,22 @@ Three things the tests exist to hold down, all of which look like bugs and are n
   only the status code gets as far as the JSON parser and reports an unexpected character at line
   1 — which tells you nothing about your expired token. The client checks the content type and
   says what actually happened.
+- A flag Azure DevOps leaves **out** of a payload is not a flag set to false, and `isDraft` and
+  `isRequired` are both left out rather than sent as false. Read the other way round, every pull
+  request from a server that omits the field is a draft, and every reviewer is a required one.
+- The pull request list arrives in **two shapes**. Every other list in this API is wrapped as
+  `{"value": [...], "count": n}`, and the documentation for this one declares its 200 as a bare
+  array while its own sample shows the envelope. Rather than bet on which half of the page is
+  right, the client reads both — and the array half is the one no other resource would have
+  covered.
+- `git status --porcelain=v2` spends **two NUL-terminated fields on one file** when that file was
+  renamed. Read as one, the original path becomes a phantom entry in the list — a file that does
+  not exist, offered for staging — and consuming it without advancing past it makes the next
+  rename disappear instead.
+- `git restore --staged` **fails in a repository with no commits**: `--staged` restores the index
+  from HEAD, and there is not one yet. It is the newer spelling and this was written with it
+  first; plain `reset` given a path has no source to resolve and simply works. The test that runs
+  real git is what said so — reading both manual pages did not.
 - In JQL, the backslash in a search term has to be escaped **before** the quote, not after.
   Doing it the other way produces `\\"` for a trailing backslash, where the backslash's own
   escape then swallows the quote's. Nothing throws; the search just quietly matches the wrong

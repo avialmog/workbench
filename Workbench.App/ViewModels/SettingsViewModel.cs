@@ -25,28 +25,78 @@ public partial class SettingsViewModel : ViewModelBase
         JiraProjectKey = stored.Jira.ProjectKey;
         JiraTokenKindIndex = (int)stored.Jira.TokenKind;
         SourceIndex = (int)stored.WorkItemSource;
-        ThemeIndex = (int)Themes.Current;
+
+        foreach (var path in stored.Repositories) Repositories.Add(new RepositoryRow(path, this));
+
+        // Assigned last and through the backing fields' own properties, with the guard up, so
+        // that reading the saved appearance does not immediately write it back and apply it.
+        loadingAppearance = true;
+        ThemeIndex = (int)stored.Appearance.Theme;
+        AccentIndex = Math.Max(0, Array.FindIndex(Appearance.Palette, hex =>
+            string.Equals(hex, stored.Appearance.SafeAccent, StringComparison.OrdinalIgnoreCase)));
+        loadingAppearance = false;
     }
 
     // ---- appearance -------------------------------------------------------------------------
 
-    /// <summary>Built fresh on each read, so it follows the language.</summary>
-    public string[] ThemeNames => NamesOfThemes();
-
-    internal static string[] NamesOfThemes() =>
-        [.. Enum.GetValues<AppTheme>().Select(theme => Localization.Strings["theme" + theme])];
+    private bool loadingAppearance;
 
     [ObservableProperty] public partial int ThemeIndex { get; set; }
+    [ObservableProperty] public partial int AccentIndex { get; set; }
+
+    /// <summary>Built fresh on each read, so the list follows the language like the others.</summary>
+    public string[] ThemeNames => [.. ThemeKeys.Select(key => Text[key])];
+
+    /// <summary>In the order of <see cref="ThemeChoice"/>, which is what the index means.</summary>
+    internal static readonly string[] ThemeKeys =
+    [
+        "setThemeSystem", "setThemeLight", "setThemeDark",
+        "setThemeMidnight", "setThemeForest", "setThemeSand",
+    ];
+
+    /// <summary>False for a coloured theme, which keeps its own accent whatever is chosen here.</summary>
+    public bool AccentApplies => !Themes.HasOwnAccent((ThemeChoice)Math.Max(0, ThemeIndex));
 
     /// <summary>
-    /// Applied and saved at once, unlike the rest of this page: there is nothing to test, and a
-    /// theme is chosen by looking at it. The -1 is a ComboBox whose list is being replaced.
+    /// The swatches, as colour and name together. The name is not decoration: an accent chosen
+    /// from six squares is chosen by sight, but it has to be reachable by someone using a screen
+    /// reader or reading in a language whose direction reverses the row.
     /// </summary>
+    public AccentOption[] Accents =>
+    [
+        .. Appearance.Palette.Select((hex, index) =>
+            new AccentOption(hex, Text[AccentKeys[index]])),
+    ];
+
+    private static readonly string[] AccentKeys =
+        ["accentBlue", "accentTeal", "accentGreen", "accentPurple", "accentOrange", "accentRed"];
+
     partial void OnThemeIndexChanged(int value)
     {
-        if (value < 0 || (AppTheme)value == Themes.Current) return;
-        session.UseTheme((AppTheme)value);
+        OnPropertyChanged(nameof(AccentApplies));
+        SaveAppearance();
     }
+    partial void OnAccentIndexChanged(int value) => SaveAppearance();
+
+    /// <summary>
+    /// Applies and writes the appearance on its own, without touching anything else in the file.
+    ///
+    /// It is read back from storage rather than taken from this page because this page can hold
+    /// an organization that has not been tested yet, and saving the whole of it here would commit
+    /// that too - the one thing <see cref="TestAndSaveAsync"/> exists to prevent.
+    /// </summary>
+    private void SaveAppearance()
+    {
+        if (loadingAppearance) return;
+
+        var appearance = CurrentAppearance();
+        Theming.Apply(appearance);
+        SecretStore.SaveSettings(SecretStore.LoadSettings() with { Appearance = appearance });
+    }
+
+    private Appearance CurrentAppearance() => new(
+        (ThemeChoice)Math.Clamp(ThemeIndex, 0, ThemeKeys.Length - 1),
+        Appearance.Palette[Math.Clamp(AccentIndex, 0, Appearance.Palette.Length - 1)]);
 
     // ---- where the work items come from -----------------------------------------------------
 
@@ -96,6 +146,98 @@ public partial class SettingsViewModel : ViewModelBase
 
     partial void OnJiraTokenKindIndexChanged(int value) =>
         OnPropertyChanged(nameof(UsesScopedJiraToken));
+
+    // ---- the local repositories -------------------------------------------------------------
+
+    private readonly LocalGit git = new(new GitProcessRunner());
+
+    public ObservableCollection<RepositoryRow> Repositories { get; } = [];
+
+    [ObservableProperty] public partial string RepositoryEntry { get; set; } = "";
+
+    [ObservableProperty] public partial string? RepositoryError { get; set; }
+
+    public bool HasRepositories => Repositories.Count > 0;
+
+    /// <summary>
+    /// Adds a repository, having asked git whether it is one.
+    ///
+    /// Asked rather than guessed: looking for a .git folder gets the wrong answer for a worktree,
+    /// where it is a file, and for a submodule, where it points elsewhere. Git answers with the
+    /// root, so a path typed anywhere inside a repository adds the repository itself and the same
+    /// one cannot arrive twice under two spellings.
+    /// </summary>
+    [RelayCommand]
+    private async Task AddRepositoryAsync()
+    {
+        RepositoryError = null;
+        try
+        {
+            var root = await git.ResolveRootAsync(RepositoryEntry.Trim());
+
+            if (Repositories.Any(r => string.Equals(r.Path, root, StringComparison.OrdinalIgnoreCase)))
+            {
+                RepositoryError = Text.Format("setRepoAlreadyThere", root);
+                return;
+            }
+
+            Repositories.Add(new RepositoryRow(root, this));
+            RepositoryEntry = "";
+            SaveRepositories();
+        }
+        catch (GitException error)
+        {
+            // Git's own sentence - "fatal: not a git repository (or any of the parent
+            // directories): .git" says which folder was looked at and what was wanted.
+            RepositoryError = error.Message;
+        }
+    }
+
+    internal void RemoveRepository(RepositoryRow row)
+    {
+        // Only this list forgets the path. Nothing on disk is touched: removing a repository from
+        // a picker is not a reason to go near the repository.
+        Repositories.Remove(row);
+        RepositoryError = null;
+        SaveRepositories();
+    }
+
+    /// <summary>
+    /// Writes the list on its own, on the same terms as the appearance: it is read back from
+    /// storage first, so a connection typed into this page but not yet tested is not committed
+    /// by a change to a different setting.
+    /// </summary>
+    private void SaveRepositories()
+    {
+        var settings = SecretStore.LoadSettings() with
+        {
+            Repositories = [.. Repositories.Select(r => r.Path)],
+        };
+
+        SecretStore.SaveSettings(settings);
+        OnPropertyChanged(nameof(HasRepositories));
+
+        // Through the session rather than straight to the tab, so the local tab learns about it
+        // the same way every other tab learns about every other setting.
+        session.Apply(settings);
+    }
+
+    /// <summary>
+    /// One configured repository. A class rather than a bare string because the row carries its
+    /// own remove button, and because the word on that button has to re-read when the language
+    /// changes - which {app:Tr} inside a row template cannot do.
+    /// </summary>
+    public sealed partial class RepositoryRow(string path, SettingsViewModel owner) : ObservableObject
+    {
+        public string Path { get; } = path;
+
+        public string RemoveLabel => Localization.Strings["setRepoRemove"];
+
+        [RelayCommand]
+        private void Remove() => owner.RemoveRepository(this);
+
+        public void Retranslate() => OnPropertyChanged(nameof(RemoveLabel));
+    }
 
     // ---- what the page reports --------------------------------------------------------------
 
@@ -175,7 +317,17 @@ public partial class SettingsViewModel : ViewModelBase
             if (azureToken.Length > 0) SecretStore.Save(SecretStore.AzureToken, azureToken);
             if (jiraToken.Length > 0) SecretStore.Save(SecretStore.JiraToken, jiraToken);
 
-            var settings = session.Settings with { Azure = azure, Jira = jira, WorkItemSource = source };
+            // Built on the session's settings so that anything this page does not show is kept,
+            // with the two groups this page saves on their own read back from the page itself:
+            // leaving them to the session would put back whatever they were when it last loaded.
+            var settings = session.Settings with
+            {
+                Azure = azure,
+                Jira = jira,
+                WorkItemSource = source,
+                Appearance = CurrentAppearance(),
+                Repositories = [.. Repositories.Select(r => r.Path)],
+            };
             SecretStore.SaveSettings(settings);
 
             AzureTokenEntry = "";
@@ -299,6 +451,10 @@ public partial class SettingsViewModel : ViewModelBase
         base.OnLanguageChanged();
         NoteTokensChanged();
 
+        // Each repository row renders its own button text, and a plain class cannot be told the
+        // language changed, so every row is asked to re-read.
+        foreach (var row in Repositories) row.Retranslate();
+
         // The token-kind names are translated, so raising them replaces the ComboBox's
         // ItemsSource - which resets its selection to -1 and writes that back through the
         // binding. The index is therefore put back after the list is raised, the same as the
@@ -307,9 +463,17 @@ public partial class SettingsViewModel : ViewModelBase
         OnPropertyChanged(nameof(JiraTokenKindNames));
         JiraTokenKindIndex = Math.Clamp(tokenKind, 0, JiraTokenKindNames.Length - 1);
 
+        // The same for the two appearance lists, with one addition: their indexes write to the
+        // settings file when they change, so the reset to -1 would save a theme nobody chose.
+        // The guard is up across the swap for that reason, not only to avoid the extra work.
+        loadingAppearance = true;
         var theme = ThemeIndex;
+        var accent = AccentIndex;
         OnPropertyChanged(nameof(ThemeNames));
-        ThemeIndex = theme;
+        OnPropertyChanged(nameof(Accents));
+        ThemeIndex = Math.Clamp(theme, 0, ThemeNames.Length - 1);
+        AccentIndex = Math.Clamp(accent, 0, Appearance.Palette.Length - 1);
+        loadingAppearance = false;
 
         // An error or a confirmation written in the old language is not re-translated: it
         // describes something that already happened, and re-rendering it would mean keeping the

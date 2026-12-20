@@ -32,6 +32,21 @@ public sealed class StubTransport : HttpMessageHandler
         return this;
     }
 
+    /// <summary>
+    /// A 302 to somewhere, answered with the HTML body a real redirect carries. The client does
+    /// not follow it - this stub would not follow it either, which is the point: before the
+    /// client stopped following redirects, the response the application saw came from the
+    /// sign-in host and not from here.
+    /// </summary>
+    public StubTransport Redirect(string location)
+    {
+        redirects.Enqueue(location);
+        answers.Enqueue((HttpStatusCode.Redirect, "<html><head><title>Object moved</title></head></html>", "text/html"));
+        return this;
+    }
+
+    private readonly Queue<string> redirects = new();
+
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -45,10 +60,15 @@ public sealed class StubTransport : HttpMessageHandler
                 $"The stub was asked for {request.RequestUri} with nothing left to answer with.");
 
         var (status, body, mediaType) = answers.Dequeue();
-        return new HttpResponseMessage(status)
+        var response = new HttpResponseMessage(status)
         {
             Content = new StringContent(body, Encoding.UTF8, mediaType),
         };
+
+        if (status == HttpStatusCode.Redirect && redirects.Count > 0)
+            response.Headers.Location = new Uri(redirects.Dequeue());
+
+        return response;
     }
 
     public AzureDevOpsClient Client(Connection? connection = null) => new(

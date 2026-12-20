@@ -48,7 +48,18 @@ public sealed partial class AzureDevOpsClient(HttpClient http, Connection connec
     /// </summary>
     public static HttpClient CreateHttpClient(string personalAccessToken)
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+        // Redirects are deliberately not followed. An unauthenticated request to the API is
+        // answered with a redirect to the sign-in host, and following it turns a clean "you are
+        // not signed in" into 203 and a page of HTML from a host nobody asked for - the error
+        // then names spsprod*.vssps.visualstudio.com, which is not where the request went and
+        // not a name that means anything to the person reading it. Left unfollowed, the status
+        // and the Location say what happened.
+        //
+        // The cost is that a legacy {org}.visualstudio.com address, which redirects to
+        // dev.azure.com, no longer silently works. That is a fair trade: it was never the
+        // configured address doing the work, and the error now says so.
+        var handler = new HttpClientHandler { AllowAutoRedirect = false };
+        var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(60) };
         var basic = Convert.ToBase64String(Encoding.ASCII.GetBytes(":" + personalAccessToken));
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", basic);
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -282,6 +293,124 @@ public sealed partial class AzureDevOpsClient(HttpClient http, Connection connec
         };
     }
 
+    // ---- git: pull requests -----------------------------------------------------------------
+
+    /// <summary>
+    /// The identity id of whoever the token belongs to, remembered after the first call.
+    ///
+    /// Needed because the pull request search criteria identify a person by id and not by name.
+    /// connectionData is the same call <see cref="WhoAmIAsync"/> makes - it returns the display
+    /// name and the id together - so this is one request per run of the program, not one per
+    /// refresh.
+    ///
+    /// Returns an empty string if the server answers without an id rather than throwing. The
+    /// caller then declines to send a scope that needs one, which is the honest outcome: a
+    /// request with the criterion silently dropped would answer a different question.
+    /// </summary>
+    public async Task<string> MyIdentityIdAsync(CancellationToken ct = default)
+    {
+        if (identityId is { } remembered) return remembered;
+
+        using var json = await GetAsync(Connection.OrganizationRoot, "connectionData", [], ct);
+        identityId = json.RootElement.TryGetProperty("authenticatedUser", out var identity)
+            ? Text(identity, "id")
+            : "";
+
+        return identityId;
+    }
+
+    private string? identityId;
+
+    /// <summary>
+    /// The project's pull requests, newest first.
+    ///
+    /// This is the project-wide resource rather than the per-repository one, so a project with
+    /// forty repositories is one request and not forty. The repository filter is a search
+    /// criterion on the same call.
+    /// </summary>
+    public async Task<IReadOnlyList<PullRequest>> GetPullRequestsAsync(
+        PullRequestQuery query, int top = 50, CancellationToken ct = default)
+    {
+        using var json = await GetAsync(
+            Connection.ProjectRoot, "git/pullrequests", query.ToParameters(top), ct);
+
+        return [.. Values(json.RootElement).Select(ReadPullRequest)];
+    }
+
+    /// <summary>
+    /// The project's repositories, for the filter list. Disabled ones are dropped: a disabled
+    /// repository takes no pull requests, so offering it as a filter offers a choice whose only
+    /// answer is an empty list.
+    /// </summary>
+    public async Task<IReadOnlyList<GitRepository>> ListRepositoriesAsync(
+        CancellationToken ct = default)
+    {
+        using var json = await GetAsync(Connection.ProjectRoot, "git/repositories", [], ct);
+
+        return [.. Values(json.RootElement)
+            .Select(repo => new GitRepository(
+                Text(repo, "id"), Text(repo, "name"), Bool(repo, "isDisabled")))
+            .Where(repo => !repo.IsDisabled && repo.Name.Length > 0)
+            .OrderBy(repo => repo.Name, StringComparer.CurrentCulture)];
+    }
+
+    internal static PullRequest ReadPullRequest(JsonElement element)
+    {
+        var status = Text(element, "status");
+
+        var repositoryName = "";
+        var repositoryId = "";
+        if (element.TryGetProperty("repository", out var repository) &&
+            repository.ValueKind == JsonValueKind.Object)
+        {
+            repositoryName = Text(repository, "name");
+            repositoryId = Text(repository, "id");
+        }
+
+        var author = "";
+        var authorId = "";
+        if (element.TryGetProperty("createdBy", out var createdBy) &&
+            createdBy.ValueKind == JsonValueKind.Object)
+        {
+            author = Text(createdBy, "displayName");
+            authorId = Text(createdBy, "id");
+        }
+
+        var reviewers = new List<PullRequestReviewer>();
+        if (element.TryGetProperty("reviewers", out var listed) &&
+            listed.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var reviewer in listed.EnumerateArray())
+                reviewers.Add(new PullRequestReviewer
+                {
+                    Id = Text(reviewer, "id"),
+                    DisplayName = Text(reviewer, "displayName"),
+                    Vote = Int(reviewer, "vote"),
+                    IsRequired = Bool(reviewer, "isRequired"),
+                    HasDeclined = Bool(reviewer, "hasDeclined"),
+                });
+        }
+
+        return new PullRequest
+        {
+            Id = Int(element, "pullRequestId"),
+            Title = Text(element, "title"),
+            RepositoryName = repositoryName,
+            RepositoryId = repositoryId,
+            State = PullRequest.ReadState(status),
+            RawStatus = status,
+            CreatedBy = author,
+            CreatedById = authorId,
+            CreatedAt = DateOf(element, "creationDate"),
+            ClosedAt = DateOf(element, "closedDate"),
+            SourceRef = Text(element, "sourceRefName"),
+            TargetRef = Text(element, "targetRefName"),
+            IsDraft = Bool(element, "isDraft"),
+            MergeStatus = Text(element, "mergeStatus"),
+            Reviewers = reviewers,
+        };
+    }
+
     // ---- transport --------------------------------------------------------------------------
 
     private Task<JsonDocument> GetAsync(
@@ -387,11 +516,12 @@ public sealed partial class AzureDevOpsClient(HttpClient http, Connection connec
         catch (HttpRequestException error)
         {
             throw new TrackerException(
-                $"Could not reach {request.RequestUri?.Host}: {error.Message}");
+                $"Could not reach {request.RequestUri?.Host}: {error.Message} (asking for {path})");
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new TrackerException($"{request.RequestUri?.Host} did not answer in time.");
+            throw new TrackerException(
+                $"{request.RequestUri?.Host} did not answer in time. (asking for {path})");
         }
 
         using (response)
@@ -412,7 +542,7 @@ public sealed partial class AzureDevOpsClient(HttpClient http, Connection connec
                     $"{request.RequestUri?.Host} answered {(int)response.StatusCode} with " +
                     $"{(string.IsNullOrEmpty(mediaType) ? "no content type" : mediaType)} instead " +
                     $"of {expected}, which is what it does when the personal access token is wrong, " +
-                    "expired, or lacks the scope for this call.",
+                    $"expired, or lacks the scope for this call. (asking for {path})",
                     response.StatusCode);
 
             return text;
@@ -443,6 +573,7 @@ public sealed partial class AzureDevOpsClient(HttpClient http, Connection connec
 
         var reason = (int)response.StatusCode switch
         {
+            301 or 302 or 303 or 307 or 308 => Redirect(response),
             401 or 203 => "the personal access token was not accepted",
             403 => "the token is valid but lacks the scope for this call",
             404 => "no such organization, project or route at this address",
@@ -454,6 +585,28 @@ public sealed partial class AzureDevOpsClient(HttpClient http, Connection connec
             : $"{(int)response.StatusCode}: {detail}";
 
         return $"{sentence} (asking for {path})";
+    }
+
+    /// <summary>
+    /// Says what a redirect means, which depends entirely on where it points. Azure DevOps sends
+    /// an unauthenticated API request to its sign-in page, so a redirect there is an
+    /// authentication failure wearing a 302; a redirect anywhere else means the configured
+    /// address is not the one actually serving the API, which is a different thing to fix.
+    /// </summary>
+    private static string Redirect(HttpResponseMessage response)
+    {
+        var target = response.Headers.Location;
+        var where = target is null ? "" : target.IsAbsoluteUri ? target.Host : target.OriginalString;
+
+        if (target is not null && target.OriginalString.Contains("_signin", StringComparison.OrdinalIgnoreCase))
+            return "the personal access token was not accepted - the server answered with its " +
+                   "sign-in page, which is what it does when the token is wrong, expired, " +
+                   "revoked, or made for a different organization";
+
+        return string.IsNullOrEmpty(where)
+            ? "the server redirected the request instead of answering it"
+            : $"the server redirected the request to {where} instead of answering it, so the " +
+              "configured address is not the one serving the API";
     }
 
     // ---- reading JSON -------------------------------------------------------------------------
@@ -506,4 +659,40 @@ public sealed partial class AzureDevOpsClient(HttpClient http, Connection connec
         fields.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number
             ? value.GetInt32().ToString(CultureInfo.InvariantCulture)
             : "";
+
+    /// <summary>
+    /// The list out of a response, whichever shape it arrived in.
+    ///
+    /// Every Azure DevOps list this client reads is wrapped as <c>{"value": [...], "count": n}</c>
+    /// - but the pull request documentation declares its 200 as a bare array while its own sample
+    /// shows the envelope, and the page does not explain the difference. This one resource is
+    /// therefore read both ways rather than betting on which half of the page is right; an empty
+    /// list is returned for anything else, because a missing list is not an error worth throwing
+    /// over when the alternative is a blank panel with a message.
+    /// </summary>
+    private static IEnumerable<JsonElement> Values(JsonElement root)
+    {
+        if (root.ValueKind == JsonValueKind.Array) return root.EnumerateArray();
+
+        if (root.TryGetProperty("value", out var value) && value.ValueKind == JsonValueKind.Array)
+            return value.EnumerateArray();
+
+        return [];
+    }
+
+    private static int Int(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) &&
+        value.ValueKind == JsonValueKind.Number &&
+        value.TryGetInt32(out var number)
+            ? number
+            : 0;
+
+    /// <summary>
+    /// A flag, where absent means false. Azure DevOps leaves isDraft and isRequired out of the
+    /// payload rather than sending false, so "not there" and "not true" have to be the same
+    /// answer - otherwise every pull request from a server that omits the field reads as a draft
+    /// of unknown status.
+    /// </summary>
+    private static bool Bool(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
 }

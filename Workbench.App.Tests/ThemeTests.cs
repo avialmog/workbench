@@ -10,21 +10,27 @@ public class ThemeTests
     [Fact]
     public void EveryThemeHasAVariantOfItsOwn()
     {
-        var variants = Enum.GetValues<AppTheme>().Select(Themes.VariantOf).ToArray();
+        var variants = Enum.GetValues<ThemeChoice>().Select(Themes.VariantOf).ToArray();
 
         Assert.Equal(variants.Length, variants.Distinct().Count());
-        Assert.Equal(ThemeVariant.Default, Themes.VariantOf(AppTheme.System));
+        Assert.Equal(ThemeVariant.Default, Themes.VariantOf(ThemeChoice.System));
     }
 
     [Fact]
     public void AThemeThisVersionDoesNotKnowFollowsTheSystem() =>
-        Assert.Equal(ThemeVariant.Default, Themes.VariantOf((AppTheme)99));
+        Assert.Equal(ThemeVariant.Default, Themes.VariantOf((ThemeChoice)99));
 
     [Fact]
     public void TheListOffersEveryThemeInTheOrderTheSettingsStoreThem() =>
         Assert.Equal(
-            Enum.GetValues<AppTheme>().Select(t => Localization.Strings["theme" + t]),
-            SettingsViewModel.NamesOfThemes());
+            Enum.GetValues<ThemeChoice>().Select(t => "setTheme" + t),
+            SettingsViewModel.ThemeKeys);
+
+    [Fact]
+    public void OnlyTheColouredThemesKeepTheirOwnAccent() =>
+        Assert.Equal(
+            [ThemeChoice.Midnight, ThemeChoice.Forest, ThemeChoice.Sand],
+            Enum.GetValues<ThemeChoice>().Where(Themes.HasOwnAccent));
 
     [Fact]
     public void EveryPaletteCanBeRead()

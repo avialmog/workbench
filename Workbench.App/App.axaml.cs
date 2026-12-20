@@ -17,9 +17,11 @@ public partial class App : Application
         Localization.ApplyCulture();
         AvaloniaXamlLoader.Load(this);
 
-        // Also before any window exists, so it never opens in one theme and flashes to another.
         Themes.Register(this);
-        Themes.Apply(SecretStore.LoadSettings().Theme);
+        // After the load, not before: the accent works by overriding brushes the theme defines,
+        // and the theme does not exist until its styles are in. Before the first window, though,
+        // so nothing is drawn in one accent and repainted in another.
+        Theming.Apply(SecretStore.LoadSettings().Appearance);
     }
 
     public override void OnFrameworkInitializationCompleted()

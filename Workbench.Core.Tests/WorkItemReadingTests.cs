@@ -273,6 +273,48 @@ public class WorkItemReadingTests
     }
 
     [Fact]
+    public async Task ARedirectToSignInIsReportedAsTheTokenAndNotAsAnEmptyAnswer()
+    {
+        // Followed, this redirect ends at a sign-in page: 203 and HTML from a host nobody
+        // configured. Unfollowed, it says what it is.
+        var stub = new StubTransport().Redirect(
+            "https://spsprodweu3.vssps.visualstudio.com/_signin?realm=dev.azure.com");
+
+        var error = await Assert.ThrowsAsync<TrackerException>(
+            () => stub.Client().WhoAmIAsync());
+
+        Assert.Contains("personal access token was not accepted", error.Message, StringComparison.Ordinal);
+        Assert.Contains("different organization", error.Message, StringComparison.Ordinal);
+        Assert.Contains("connectionData", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ARedirectSomewhereElseBlamesTheConfiguredAddressInstead()
+    {
+        // A legacy {org}.visualstudio.com address redirects to dev.azure.com. That is a settings
+        // problem, not a token problem, and saying "token" would send someone the wrong way.
+        var stub = new StubTransport().Redirect("https://dev.azure.com/contoso/_apis/connectionData");
+
+        var error = await Assert.ThrowsAsync<TrackerException>(
+            () => stub.Client().WhoAmIAsync());
+
+        Assert.Contains("redirected the request to dev.azure.com", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("personal access token", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task EveryErrorNamesTheResourceItCameFrom()
+    {
+        // The three errors that are not built by Explain had to be given the name separately,
+        // and the content-type one is how this gap was found: it is the error a redirect used to
+        // produce, and it said nothing about which call had failed.
+        var html = new StubTransport().Respond(HttpStatusCode.NonAuthoritativeInformation,
+            "<html>sign in</html>", "text/html");
+        var htmlError = await Assert.ThrowsAsync<TrackerException>(() => html.Client().ListTypesAsync());
+        Assert.Contains("(asking for wit/workitemtypes)", htmlError.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task AnErrorNamesTheResourceItCameFrom()
     {
         // The API's own sentence often does not say which call refused - "the resource is under

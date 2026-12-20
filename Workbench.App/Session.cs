@@ -31,8 +31,26 @@ public sealed class Session
 
     public event EventHandler? Changed;
 
+    /// <summary>
+    /// Pull requests, which come from the same Azure DevOps connection as the pipelines: one
+    /// organization, one token, one client. Written as an alias rather than as a second field
+    /// that <see cref="Apply"/> also sets, because two fields holding the same client is two
+    /// things to keep in step and one of them would eventually be forgotten.
+    ///
+    /// It needs the token to carry the Code (read) scope as well as Build and Work Items. A
+    /// token made before this tab existed will not have it, and the tab says so in the server's
+    /// own words rather than appearing to be empty.
+    /// </summary>
+    /// <remarks>
+    /// Named for Azure DevOps' own term. The repositories on this machine are a separate thing
+    /// entirely, read by running git rather than over HTTP, and they are reached through
+    /// <see cref="Workbench.Core.LocalGit"/> rather than through this.
+    /// </remarks>
+    public AzureDevOpsClient? Git => Pipelines;
+
     public bool HasWorkItems => WorkItems is not null;
     public bool HasPipelines => Pipelines is not null;
+    public bool HasGit => Git is not null;
 
     public string WorkItemsLabel => WorkItems switch
     {
@@ -84,27 +102,6 @@ public sealed class Session
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>
-    /// Changes the theme and remembers it, without touching the connections: no client is rebuilt
-    /// and <see cref="Changed"/> does not fire, so the lists keep their rows.
-    ///
-    /// The file is read again rather than written from <see cref="Settings"/>, so that this can
-    /// never save blank connections over real ones, whatever order things start in.
-    /// </summary>
-    public void UseTheme(AppTheme theme)
-    {
-        Themes.Apply(theme);
-        Settings = Settings with { Theme = theme };
-        try
-        {
-            SecretStore.SaveSettings(SecretStore.LoadSettings() with { Theme = theme });
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            // The window has already changed colour. Not being able to remember that is not worth
-            // an error over the top of whatever the person was doing.
-        }
-    }
 
     /// <summary>Reads what is on disk and connects from it. Called once at startup.</summary>
     public bool Restore()

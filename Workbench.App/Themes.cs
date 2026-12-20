@@ -31,26 +31,30 @@ internal sealed record Palette(
 /// </summary>
 public static class Themes
 {
-    internal static readonly IReadOnlyDictionary<AppTheme, Palette> Palettes =
-        new Dictionary<AppTheme, Palette>
+    internal static readonly IReadOnlyDictionary<ThemeChoice, Palette> Palettes =
+        new Dictionary<ThemeChoice, Palette>
         {
-            [AppTheme.Midnight] = new(ThemeVariant.Dark,
+            [ThemeChoice.Midnight] = new(ThemeVariant.Dark,
                 Window: Color.Parse("#0F172A"), Panel: Color.Parse("#17213A"),
                 Stroke: Color.Parse("#2B3A5C"), Accent: Color.Parse("#8AB4FF"),
                 OnAccent: Color.Parse("#0B1220")),
-            [AppTheme.Forest] = new(ThemeVariant.Dark,
+            [ThemeChoice.Forest] = new(ThemeVariant.Dark,
                 Window: Color.Parse("#101B16"), Panel: Color.Parse("#182720"),
                 Stroke: Color.Parse("#2C4438"), Accent: Color.Parse("#7BD3A0"),
                 OnAccent: Color.Parse("#08130D")),
-            [AppTheme.Sand] = new(ThemeVariant.Light,
+            [ThemeChoice.Sand] = new(ThemeVariant.Light,
                 Window: Color.Parse("#FBF6EC"), Panel: Color.Parse("#F2E9D8"),
                 Stroke: Color.Parse("#DCCDB2"), Accent: Color.Parse("#8A4B14"),
                 OnAccent: Color.Parse("#FFFFFF")),
         };
 
-    private static readonly Dictionary<AppTheme, ThemeVariant> Variants = BuildVariants();
+    private static readonly Dictionary<ThemeChoice, ThemeVariant> Variants = BuildVariants();
 
-    public static AppTheme Current { get; private set; } = AppTheme.System;
+    /// <summary>
+    /// Whether the theme has an accent of its own. Those are chosen with their surfaces, for
+    /// contrast against them, so the accent picked in the settings is not laid over them.
+    /// </summary>
+    public static bool HasOwnAccent(ThemeChoice theme) => Palettes.ContainsKey(theme);
 
     /// <summary>Adds the coloured themes to the application. Called once, before any window.</summary>
     public static void Register(Application app)
@@ -59,26 +63,20 @@ public static class Themes
             app.Resources.ThemeDictionaries[Variants[theme]] = Resources(palette);
     }
 
-    public static void Apply(AppTheme theme)
-    {
-        Current = theme;
-        if (Application.Current is { } app) app.RequestedThemeVariant = VariantOf(theme);
-    }
-
     /// <summary>
     /// A number this version does not know - a file from a newer one, or edited by hand - falls
     /// back to following the system rather than stopping the window from opening.
     /// </summary>
-    internal static ThemeVariant VariantOf(AppTheme theme) => theme switch
+    internal static ThemeVariant VariantOf(ThemeChoice theme) => theme switch
     {
-        AppTheme.Light => ThemeVariant.Light,
-        AppTheme.Dark => ThemeVariant.Dark,
+        ThemeChoice.Light => ThemeVariant.Light,
+        ThemeChoice.Dark => ThemeVariant.Dark,
         _ => Variants.TryGetValue(theme, out var variant) ? variant : ThemeVariant.Default,
     };
 
-    private static Dictionary<AppTheme, ThemeVariant> BuildVariants()
+    private static Dictionary<ThemeChoice, ThemeVariant> BuildVariants()
     {
-        var variants = new Dictionary<AppTheme, ThemeVariant>();
+        var variants = new Dictionary<ThemeChoice, ThemeVariant>();
         foreach (var (theme, palette) in Palettes)
             variants[theme] = new ThemeVariant(theme.ToString(), palette.Base);
         return variants;

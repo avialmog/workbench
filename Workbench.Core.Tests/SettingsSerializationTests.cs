@@ -53,7 +53,7 @@ public class SettingsSerializationTests
             Azure = new Connection("contoso", "Fabrikam", "https://tfs.example.local/tfs"),
             Jira = new JiraConnection("https://fabrikam.atlassian.net", "user@fabrikam.com", "FAB"),
             WorkItemSource = WorkItemSourceKind.Jira,
-            Theme = AppTheme.Forest,
+            Appearance = new Appearance(ThemeChoice.Forest, "#038387"),
         };
 
         var round = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(original));
@@ -62,7 +62,31 @@ public class SettingsSerializationTests
     }
 
     [Fact]
-    public void AFileFromBeforeThemesExistedFollowsTheSystem() =>
-        Assert.Equal(AppTheme.System,
-            JsonSerializer.Deserialize<Settings>("""{"WorkItemSource":0}""")!.Theme);
+    public void TheListOfLocalRepositoriesSurvivesTheRoundTrip()
+    {
+        var original = new Settings
+        {
+            Azure = new Connection("contoso", "Fabrikam"),
+            Repositories = [@"C:\Users\dana\Workbench", @"C:\Users\dana\Bridge"],
+        };
+
+        var round = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(original));
+
+        Assert.Equal(original, round);
+        Assert.Equal(original.Repositories, round!.Repositories);
+    }
+
+    [Fact]
+    public void TwoSettingsHoldingEqualRepositoryListsAreEqual()
+    {
+        // A record compares each member with the default comparer, and the default comparer for
+        // a list is reference equality - so without the explicit Equals on Settings these two
+        // are unequal, and every "did anything change?" question answers yes for ever.
+        var one = new Settings { Repositories = [@"C:\repo"] };
+        var two = new Settings { Repositories = [@"C:\repo"] };
+
+        Assert.Equal(one, two);
+        Assert.Equal(one.GetHashCode(), two.GetHashCode());
+        Assert.NotEqual(one, two with { Repositories = [@"C:\other"] });
+    }
 }

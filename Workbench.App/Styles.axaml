@@ -104,8 +104,11 @@
   <Style Selector="ListBox.rows ListBoxItem">
     <Setter Property="Padding" Value="14,7" />
     <Setter Property="MinHeight" Value="0" />
-    <!-- Load-bearing. Rows are otherwise only as wide as their own text, so each one sizes its
-         title column differently and no column lines up with the next row or the headings. -->
+    <!-- Without this the row's content is given as much width as it asks for rather than the
+         width of the list, so a Grid inside it sizes its star column to the text in it. Every
+         row then puts its later columns at a different place, none of which is where the
+         heading above says they are - the longer the path, the further right its neighbours
+         sit. It looks like a dozen small mistakes and is one missing setter. -->
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
   </Style>
 

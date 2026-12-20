@@ -16,6 +16,8 @@ public partial class MainViewModel : ViewModelBase
     public MainViewModel()
     {
         WorkItems = new WorkItemsViewModel(session);
+        PullRequests = new PullRequestsViewModel(session);
+        LocalGit = new LocalGitViewModel(session);
         Pipelines = new PipelinesViewModel(session);
         Settings = new SettingsViewModel(session);
 
@@ -24,6 +26,8 @@ public partial class MainViewModel : ViewModelBase
             OnPropertyChanged(nameof(ConnectionLabel));
             OnPropertyChanged(nameof(IsConnected));
             WorkItems.OnSessionChanged();
+            PullRequests.OnSessionChanged();
+            LocalGit.OnSessionChanged();
             Pipelines.OnSessionChanged();
             lastRefresh = DateTimeOffset.UtcNow;
         };
@@ -39,6 +43,8 @@ public partial class MainViewModel : ViewModelBase
     }
 
     public WorkItemsViewModel WorkItems { get; }
+    public PullRequestsViewModel PullRequests { get; }
+    public LocalGitViewModel LocalGit { get; }
     public PipelinesViewModel Pipelines { get; }
     public SettingsViewModel Settings { get; }
 
@@ -87,29 +93,39 @@ public partial class MainViewModel : ViewModelBase
         if (!AutoRefresh || !session.HasPipelines) return;
         if (since.TotalSeconds < IntervalSeconds[Clamp(IntervalIndex, IntervalSeconds.Length)]) return;
 
-        // Only the pipelines list refreshes on the timer. Work items change on human time scales,
-        // and a query against them is two round trips plus a WIQL evaluation - not something to
-        // do to a shared server every thirty seconds unasked.
-        _ = RefreshAsync(pipelinesOnly: true);
+        // The pipeline runs and the pull requests refresh on the timer; the work items do not,
+        // and neither does the local repository. The line between them is the cost of asking.
+        // A pull request list is one request with the filtering done server-side, and a review
+        // queue that only updates when you remember to press a button is a review queue you find
+        // out about late. A work item query is two round trips plus a WIQL evaluation against a
+        // shared server, for rows that change on human time scales. The local repository is left
+        // out for a different reason: it is read by starting processes on this machine, and a
+        // tab that runs git every thirty seconds whether or not anyone is looking at it is a
+        // tab that fights the person's own shell for the index lock.
+        _ = RefreshAsync(includeWorkItems: false);
     }
 
     [RelayCommand]
-    private Task RefreshAll() => RefreshAsync(pipelinesOnly: false);
+    private Task RefreshAll() => RefreshAsync(includeWorkItems: true);
 
-    private async Task RefreshAsync(bool pipelinesOnly)
+    private async Task RefreshAsync(bool includeWorkItems)
     {
         lastRefresh = DateTimeOffset.UtcNow;
-        if (pipelinesOnly)
-            await Pipelines.LoadAsync();
-        else
-            await Task.WhenAll(Pipelines.LoadAsync(), WorkItems.LoadAsync());
+
+        var reloading = includeWorkItems
+            ? new[] { Pipelines.LoadAsync(), PullRequests.LoadAsync(), WorkItems.LoadAsync() }
+            : [Pipelines.LoadAsync(), PullRequests.LoadAsync()];
+
+        await Task.WhenAll(reloading);
     }
 
     /// <summary>
-    /// Settings is tab 2. Named rather than written as a bare 2 in two places, because the
-    /// startup choice and any later jump have to agree about which tab that is.
+    /// Settings is the last tab. Named rather than written as a bare number in two places,
+    /// because the startup choice and any later jump have to agree about which tab that is - and
+    /// because inserting a tab before it, which is what adding the pull requests and then the
+    /// local repositories did, moves it each time.
     /// </summary>
-    private const int SettingsTab = 2;
+    private const int SettingsTab = 4;
 
     /// <summary>
     /// Replacing a ComboBox's ItemsSource resets its selection, and the reset is written back

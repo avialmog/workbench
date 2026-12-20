@@ -71,6 +71,30 @@ public sealed record WorkItem
 }
 
 /// <summary>
+/// Git references as the API gives them, turned into what a person reads.
+///
+/// "refs/heads/main" is not how anyone says it. Tags and pull request refs get the same
+/// treatment; anything else is left alone rather than truncated into something misleading - a
+/// ref this program does not recognise is shown whole, because a guess at its shape would hide
+/// which ref it actually was.
+///
+/// Shared by the pipeline runs and the pull requests, which is the whole reason it is not a
+/// private method on one of them: both show a branch, and two copies of this would be two
+/// chances to shorten the same ref two different ways.
+/// </summary>
+public static class GitRef
+{
+    public static string Shorten(string reference) => reference switch
+    {
+        var r when r.StartsWith("refs/heads/", StringComparison.Ordinal) => r["refs/heads/".Length..],
+        var r when r.StartsWith("refs/tags/", StringComparison.Ordinal) => "tag " + r["refs/tags/".Length..],
+        var r when r.StartsWith("refs/pull/", StringComparison.Ordinal) =>
+            "PR " + r["refs/pull/".Length..].Split('/').FirstOrDefault(),
+        var r => r,
+    };
+}
+
+/// <summary>
 /// The outcome of a pipeline run, reduced from the two separate fields the API uses. A run has a
 /// <c>status</c> while it is alive and a <c>result</c> once it is not, and either can be absent;
 /// a list that has to colour one cell needs a single value.
@@ -129,19 +153,8 @@ public sealed record PipelineRun
 
     public bool IsFinished => FinishedAt is not null;
 
-    /// <summary>
-    /// "refs/heads/main" is how the API gives the branch and not how anyone reads it. Tags and
-    /// pull request refs get the same treatment; anything else is left alone rather than
-    /// truncated into something misleading.
-    /// </summary>
-    public string ShortBranch => Branch switch
-    {
-        var b when b.StartsWith("refs/heads/", StringComparison.Ordinal) => b["refs/heads/".Length..],
-        var b when b.StartsWith("refs/tags/", StringComparison.Ordinal) => "tag " + b["refs/tags/".Length..],
-        var b when b.StartsWith("refs/pull/", StringComparison.Ordinal) =>
-            "PR " + b["refs/pull/".Length..].Split('/').FirstOrDefault(),
-        var b => b,
-    };
+    /// <summary>The branch as a person reads it. See <see cref="GitRef.Shorten"/>.</summary>
+    public string ShortBranch => GitRef.Shorten(Branch);
 
     public static RunOutcome ReadOutcome(string? status, string? result) =>
         (result ?? "").ToLowerInvariant() switch
