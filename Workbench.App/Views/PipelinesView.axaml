@@ -23,17 +23,17 @@
                   Command="{Binding OpenRunFormCommand}" />
 
           <StackPanel Spacing="6">
+            <TextBlock Text="{app:Tr pipeRequestedFor}" Classes="label" />
+            <ComboBox HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding PeopleNames}"
+                      SelectedIndex="{Binding PersonIndex}" />
+          </StackPanel>
+
+          <StackPanel Spacing="6">
             <TextBlock Text="{app:Tr pipeRunsToFetch}" Classes="label" />
             <ComboBox HorizontalAlignment="Stretch"
                       ItemsSource="{Binding Counts}"
                       SelectedIndex="{Binding CountIndex}" />
-          </StackPanel>
-
-          <StackPanel Spacing="6" IsVisible="{Binding HasPeople}">
-            <TextBlock Text="{app:Tr pipeColFor}" Classes="label" />
-            <ComboBox HorizontalAlignment="Stretch"
-                      ItemsSource="{Binding PeopleNames}"
-                      SelectedIndex="{Binding PersonIndex}" />
           </StackPanel>
 
           <StackPanel Spacing="6" IsVisible="{Binding Definitions.Count}">

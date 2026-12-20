@@ -98,7 +98,7 @@ parent's key, such as `FAB-412`. The request is never repeated on its own. The n
 the top of the list even if the filters would not find it, until the next refresh.
 
 **People.** The project's people are offered wherever one is chosen: the assignee and any other
-person field, **Whose** beside the work items, and **For** beside the pipelines. From Jira they are
+person field, **Whose** beside the work items, and **Requested for** beside the pipelines. From Jira they are
 everyone who can be assigned an issue in the project; from Azure DevOps, the members of the
 project's teams. A name that is not in the list can still be typed into a field.
 
@@ -147,7 +147,10 @@ because nothing else matters about a completed pull request; then draft, because
 conflicts are its author's business; then a rejection, a conflict, a request for changes, and
 only then the count of approvals. The reviewers and their individual votes are in the tooltip.
 
-**Pipelines.** The most recent runs, newest first, filterable by pipeline and by person. Double-click
+**Pipelines.** The most recent runs, newest first, filterable by pipeline and by who they were
+requested for: anyone, you, anyone in the project's teams, or anyone else the runs were for, such
+as a schedule or a service account, since those are in no team. Each is sent to the server by
+identity, so the count is the project's. Double-click
 a run to open it in place: its version, its parameters, and every stage, job and step with the
 errors it reported. The elapsed time of a
 running build ticks without going back to the server — a run's duration is computable from its
@@ -397,7 +400,7 @@ paste into a bug report unread.
 | --- | --- |
 | `Workbench.Core` | Both tracker clients, the query builders, the models, the token store, the git runner. No UI. |
 | `Workbench.Core.Tests` | 318 tests. No network and no token; the git ones build throwaway repositories in the temp folder. |
-| `Workbench.App.Tests` | 66 tests over the two string tables and the XAML that reads them, the themes, editing, searching and sorting, the sprint filter, and the branch list's selection. |
+| `Workbench.App.Tests` | 71 tests over the two string tables and the XAML that reads them, the themes, editing, searching and sorting, the sprint and person filters, and the branch list's selection. |
 | `Workbench.App` | The Avalonia window. |
 | `Directory.Build.props` | The target framework and language version for all four, and why they are what they are. |
 

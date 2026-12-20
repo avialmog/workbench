@@ -289,6 +289,7 @@ public sealed partial class AzureDevOpsClient(HttpClient http, Connection connec
             RequestedFor = element.TryGetProperty("requestedFor", out var who)
                 ? Text(who, "displayName")
                 : "",
+            RequestedForId = element.TryGetProperty("requestedFor", out who) ? Text(who, "id") : "",
             Reason = Text(element, "reason"),
         };
     }

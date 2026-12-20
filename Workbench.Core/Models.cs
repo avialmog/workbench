@@ -141,6 +141,14 @@ public sealed record PipelineRun
 
     public string Branch { get; init; } = "";
     public string RequestedFor { get; init; } = "";
+
+    /// <summary>
+    /// The identity id of <see cref="RequestedFor"/>, which is what the runs can be filtered by.
+    /// An account that runs pipelines without being in any team - a schedule, a service - is
+    /// offered in the filter through this, since the list of people would not have it.
+    /// </summary>
+    public string RequestedForId { get; init; } = "";
+
     public string Reason { get; init; } = "";
 
     /// <summary>

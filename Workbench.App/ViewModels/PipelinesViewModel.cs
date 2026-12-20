@@ -106,10 +106,38 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
     private IReadOnlyList<Person> people = [];
     private bool askedForPeople;
 
-    /// <summary>Who a run was for: anyone, then everyone in the project by name.</summary>
-    public string[] PeopleNames => [Text["pipeAnyone"], .. people.Select(p => p.Name)];
+    /// <summary>
+    /// Whoever the runs have been for that the list of people does not have, by identity id: a
+    /// schedule, a service account, someone outside every team. Kept across refreshes, so that one
+    /// chosen does not vanish from the list when its runs scroll out of the latest fetched.
+    /// </summary>
+    private readonly Dictionary<string, string> requesters = new(StringComparer.OrdinalIgnoreCase);
 
-    public bool HasPeople => people.Count > 0;
+    /// <summary>The token's own identity id, for "Me"; empty until known, and then "Me" is not offered.</summary>
+    private string myId = "";
+
+    /// <summary>What is chosen, kept apart from the index, which moves whenever the list is rebuilt.</summary>
+    private string chosenPerson = Anyone;
+
+    private const string Anyone = "";
+    private const string Me = "\u0001me";
+
+    /// <summary>
+    /// Anyone, me, the project's people, then the other requesters. Each by the id the server
+    /// filters on: a person's unique name, a requester's identity id - both of which it takes.
+    /// </summary>
+    private IReadOnlyList<(string Key, string Name)> PersonChoices =>
+    [
+        (Anyone, Text["pipeAnyone"]),
+        .. myId.Length > 0 ? new[] { (Me, Text["pipeMe"]) } : [],
+        .. people.Select(p => (p.Id, p.Name)),
+        .. requesters
+            .Where(r => !people.Any(p => string.Equals(p.Name, r.Value, StringComparison.CurrentCultureIgnoreCase)))
+            .OrderBy(r => r.Value, StringComparer.CurrentCultureIgnoreCase)
+            .Select(r => (r.Key, r.Value)),
+    ];
+
+    public string[] PeopleNames => [.. PersonChoices.Select(c => c.Name)];
 
     [ObservableProperty] public partial int PersonIndex { get; set; }
 
@@ -117,18 +145,32 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
 
     partial void OnPersonIndexChanged(int value)
     {
-        if (!renewingPeople) Reload();
+        if (renewingPeople || value < 0) return;
+        chosenPerson = PersonChoices.ElementAtOrDefault(value).Key ?? Anyone;
+        Reload();
     }
 
-    /// <summary>Replacing a ComboBox's items clears its selection, which is not a filter changing.</summary>
-    private void RenewPeople(int index)
+    /// <summary>The id to send, or null for anyone.</summary>
+    private string? ChosenRequester => chosenPerson switch
+    {
+        Anyone => null,
+        Me => myId,
+        var id => id,
+    };
+
+    /// <summary>
+    /// Replacing a ComboBox's items clears its selection, which is not a filter changing. The
+    /// choice is put back by what it is, so a name added above it does not move it.
+    /// </summary>
+    private void RenewPeople()
     {
         renewingPeople = true;
         try
         {
             OnPropertyChanged(nameof(PeopleNames));
-            OnPropertyChanged(nameof(HasPeople));
-            PersonIndex = Math.Clamp(index, 0, people.Count);
+            var index = PersonChoices.Select(c => c.Key).ToList().IndexOf(chosenPerson);
+            if (index < 0) chosenPerson = Anyone;
+            PersonIndex = Math.Max(0, index);
         }
         finally
         {
@@ -136,19 +178,42 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
         }
     }
 
+    /// <summary>Adds whoever the runs were for that is not offered yet.</summary>
+    private void NoteRequesters(IReadOnlyList<PipelineRun> runs)
+    {
+        var added = false;
+        foreach (var run in runs)
+            if (run.RequestedForId.Length > 0 && run.RequestedFor.Length > 0 && run.RequestedForId != myId)
+                added |= requesters.TryAdd(run.RequestedForId, run.RequestedFor);
+        if (added) RenewPeople();
+    }
+
     private async Task LoadPeopleAsync(AzureDevOpsClient client)
     {
         askedForPeople = true;
         try
         {
-            var found = await client.ListPeopleAsync();
+            var id = await client.MyIdentityIdAsync();
             if (!ReferenceEquals(client, session.Pipelines)) return;
-            people = found;
-            RenewPeople(PersonIndex);
+            myId = id;
+            requesters.Remove(id);
+            RenewPeople();
         }
         catch (TrackerException)
         {
-            // Costs this filter, which stays hidden.
+            // Costs "Me". The names are still offered, one's own among them.
+        }
+
+        try
+        {
+            var found = await client.ListPeopleAsync();
+            if (!ReferenceEquals(client, session.Pipelines)) return;
+            people = found;
+            RenewPeople();
+        }
+        catch (TrackerException)
+        {
+            // Costs the project's people. Whoever the runs were for is still offered.
         }
     }
 
@@ -210,10 +275,11 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
 
             var chosen = Definitions.Where(d => d.Selected).Select(d => d.Id).ToArray();
             var runs = await client.GetRunsAsync(Counts[Math.Clamp(CountIndex, 0, Counts.Length - 1)], chosen,
-                people.ElementAtOrDefault(PersonIndex - 1)?.Id, token);
+                ChosenRequester, token);
             if (token.IsCancellationRequested) return;
 
             Show(runs);
+            NoteRequesters(runs);
 
             Count();
 
@@ -273,7 +339,8 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
     {
         foreach (var definition in Definitions) definition.SetWithoutReloading(false);
         Find = "";
-        RenewPeople(0);
+        chosenPerson = Anyone;
+        RenewPeople();
         Reload();
     }
 
@@ -284,7 +351,11 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
         Definitions.Clear();
         askedForPeople = false;
         people = [];
-        RenewPeople(0);
+        // The other organization's people mean nothing here.
+        requesters.Clear();
+        myId = "";
+        chosenPerson = Anyone;
+        RenewPeople();
         RunningCount = 0;
         FailedCount = 0;
         Status = Text[session.HasPipelines ? "pipeStatusLoading" : "pipeStatusNotConnected"];
@@ -294,7 +365,7 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
     protected override void OnLanguageChanged()
     {
         base.OnLanguageChanged();
-        RenewPeople(PersonIndex);
+        RenewPeople();
         if (!session.HasPipelines) Status = Text["pipeStatusNotConnected"];
         // Each row renders its own outcome and duration, and a record cannot be told that the
         // language changed, so every row is asked to re-read.
