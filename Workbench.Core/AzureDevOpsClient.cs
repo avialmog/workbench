@@ -21,13 +21,14 @@ public sealed class TrackerException(string message, HttpStatusCode? status = nu
 }
 
 /// <summary>
-/// A read-only client for the handful of endpoints this application needs.
+/// A client for the handful of endpoints this application needs. All of it reads, except
+/// <see cref="SaveAsync"/> and <see cref="StartAsync"/>.
 ///
 /// The <see cref="HttpClient"/> is taken rather than made so that the tests can hand it a handler
 /// that answers from recorded payloads. Everything below the transport - the request shapes, the
 /// chunking, the field flattening - is then exercised for real without a server or a token.
 /// </summary>
-public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : IWorkItemSource
+public sealed partial class AzureDevOpsClient(HttpClient http, Connection connection) : IWorkItemSource
 {
     public string Name => "Azure DevOps";
 
@@ -78,6 +79,35 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
             new ProjectSummary(Text(p, "id"), Text(p, "name"), Text(p, "description")))];
     }
 
+    /// <summary>Read once: both lists ask for it, and it takes a request for every team.</summary>
+    private IReadOnlyList<Person>? people;
+
+    /// <summary>
+    /// Everyone in the project's teams. The API has no list of who may be assigned work, and this
+    /// is the nearest to it that does not need access to the whole directory.
+    /// </summary>
+    public async Task<IReadOnlyList<Person>> ListPeopleAsync(CancellationToken ct = default)
+    {
+        if (people is not null) return people;
+
+        var teams = $"projects/{Uri.EscapeDataString(Connection.Project)}/teams";
+        using var list = await GetAsync(Connection.OrganizationRoot, teams, [("$top", "100")], ct);
+
+        var found = new List<Person>();
+        foreach (var team in list.RootElement.GetProperty("value").EnumerateArray())
+        {
+            using var members = await GetAsync(Connection.OrganizationRoot,
+                $"{teams}/{Text(team, "id")}/members", [("$top", "500")], ct);
+            found.AddRange(members.RootElement.GetProperty("value").EnumerateArray()
+                .Select(m => m.GetProperty("identity"))
+                // A group inside a team is listed as a member of it.
+                .Where(who => !IsTrue(who, "isContainer"))
+                .Select(who => new Person(Text(who, "uniqueName"), Text(who, "displayName"))));
+        }
+
+        return people = Person.InOrder(found);
+    }
+
     // ---- work items -------------------------------------------------------------------------
 
     /// <summary>
@@ -85,13 +115,18 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
     /// an oversight: WIQL answers with ids only, by design, because the same query can match tens
     /// of thousands of items and the server will not render all of them.
     /// </summary>
-    public async Task<IReadOnlyList<WorkItem>> GetWorkItemsAsync(
-        WorkItemQuery query, int maxItems = 400, CancellationToken ct = default)
+    public Task<IReadOnlyList<WorkItem>> GetWorkItemsAsync(
+        WorkItemQuery query, int maxItems = 400, CancellationToken ct = default) =>
+        RunQueryAsync(query.ToWiql(), maxItems, ct);
+
+    public async Task<IReadOnlyList<WorkItem>> RunQueryAsync(
+        string query, int maxItems = 400, CancellationToken ct = default)
     {
         var ids = await QueryIdsAsync(query, ct);
         if (ids.Count == 0) return [];
 
-        // WIQL has already ordered by changed date, so cutting the tail keeps the newest.
+        // WIQL has already put them in order - newest first, when the filters wrote it - so
+        // cutting the tail keeps the ones asked for first.
         var wanted = ids.Take(maxItems).ToArray();
         var items = new List<WorkItem>(wanted.Length);
 
@@ -110,11 +145,20 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
         return [.. items.OrderBy(item => rank.TryGetValue(item.Id, out var r) ? r : int.MaxValue)];
     }
 
-    public async Task<IReadOnlyList<int>> QueryIdsAsync(
-        WorkItemQuery query, CancellationToken ct = default)
+    public Task<IReadOnlyList<int>> QueryIdsAsync(WorkItemQuery query, CancellationToken ct = default) =>
+        QueryIdsAsync(query.ToWiql(), ct);
+
+    private async Task<IReadOnlyList<int>> QueryIdsAsync(string wiql, CancellationToken ct)
     {
         using var json = await PostAsync(Connection.ProjectRoot, "wit/wiql",
-            new { query = query.ToWiql() }, ct);
+            new { query = wiql }, ct);
+
+        // A query over links succeeds and answers in a different property. Reading that as no
+        // matches would be a lie, and one nobody could see through.
+        if (json.RootElement.TryGetProperty("workItemRelations", out _))
+            throw new TrackerException(
+                "This query returns links between work items, which this list cannot show. " +
+                "Use a flat query: SELECT [System.Id] FROM WorkItems WHERE …");
 
         if (!json.RootElement.TryGetProperty("workItems", out var list)) return [];
         return [.. list.EnumerateArray().Select(w => w.GetProperty("id").GetInt32())];
@@ -127,6 +171,18 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
         return [.. json.RootElement.GetProperty("value").EnumerateArray()
             .Select(t => Text(t, "name"))
             .Where(name => !string.IsNullOrEmpty(name))
+            .Order(StringComparer.CurrentCulture)];
+    }
+
+    public async Task<IReadOnlyList<string>> ListStatesAsync(CancellationToken ct = default)
+    {
+        using var json = await GetAsync(Connection.ProjectRoot, "wit/workitemtypes", [], ct);
+        return [.. json.RootElement.GetProperty("value").EnumerateArray()
+            .Where(t => t.TryGetProperty("states", out var states) && states.ValueKind == JsonValueKind.Array)
+            .SelectMany(t => t.GetProperty("states").EnumerateArray())
+            .Select(s => Text(s, "name"))
+            .Where(name => !string.IsNullOrEmpty(name))
+            .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.CurrentCulture)];
     }
 
@@ -145,6 +201,7 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
             Title = Field(fields, "System.Title"),
             State = state,
             AssignedTo = Identity(fields, "System.AssignedTo"),
+            Reporter = Identity(fields, "System.CreatedBy"),
             ChangedDate = Date(fields, "System.ChangedDate"),
             CreatedDate = Date(fields, "System.CreatedDate"),
             IterationPath = Field(fields, "System.IterationPath"),
@@ -166,7 +223,8 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
     /// fetching every run of every pipeline and sorting here.
     /// </summary>
     public async Task<IReadOnlyList<PipelineRun>> GetRunsAsync(
-        int top = 50, IReadOnlyList<int>? definitionIds = null, CancellationToken ct = default)
+        int top = 50, IReadOnlyList<int>? definitionIds = null, string? requestedFor = null,
+        CancellationToken ct = default)
     {
         var parameters = new List<(string, string)>
         {
@@ -176,6 +234,8 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
 
         if (definitionIds is { Count: > 0 })
             parameters.Add(("definitions", string.Join(",", definitionIds)));
+
+        if (requestedFor is not null) parameters.Add(("requestedFor", requestedFor));
 
         using var json = await GetAsync(Connection.ProjectRoot, "build/builds", parameters, ct);
         return [.. json.RootElement.GetProperty("value").EnumerateArray().Select(ReadRun)];
@@ -204,6 +264,10 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
             PipelineName = element.TryGetProperty("definition", out var definition)
                 ? Text(definition, "name")
                 : "",
+            DefinitionId = definition.ValueKind == JsonValueKind.Object &&
+                           definition.TryGetProperty("id", out var pipeline)
+                ? pipeline.GetInt32()
+                : 0,
             Outcome = PipelineRun.ReadOutcome(status, result),
             RawStatus = status,
             RawResult = result,
@@ -255,8 +319,8 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
     ///
     /// The retry is narrow on purpose: one 400, recognised by the server's own wording, one
     /// repeat. Anything broader would re-send requests that failed for a reason repeating cannot
-    /// mend, and a POST is not something to resend on a guess - these are all reads, but that is
-    /// a property of this client rather than of the method.
+    /// mend, and a write is not something to resend on a guess. This refusal is safe to repeat
+    /// even for an edit, because the server gives it before looking at what was asked.
     ///
     /// The request arrives as a delegate rather than ready-made because an
     /// <see cref="HttpRequestMessage"/> cannot be sent twice - its content has been read by
@@ -300,6 +364,21 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
     private async Task<JsonDocument> SendOnceAsync(
         HttpRequestMessage request, string path, CancellationToken ct)
     {
+        var text = await SendForTextAsync(request, path, "json", ct);
+        try
+        {
+            return JsonDocument.Parse(text);
+        }
+        catch (JsonException error)
+        {
+            throw new TrackerException(
+                $"Could not read the answer from {request.RequestUri?.Host}: {error.Message}");
+        }
+    }
+
+    private async Task<string> SendForTextAsync(
+        HttpRequestMessage request, string path, string expected, CancellationToken ct)
+    {
         HttpResponseMessage response;
         try
         {
@@ -328,24 +407,15 @@ public sealed class AzureDevOpsClient(HttpClient http, Connection connection) : 
             // a message about an unexpected character rather than about the token. Checking the
             // content type turns that into the error it actually is.
             var mediaType = response.Content.Headers.ContentType?.MediaType ?? "";
-            if (!mediaType.Contains("json", StringComparison.OrdinalIgnoreCase))
+            if (!mediaType.Contains(expected, StringComparison.OrdinalIgnoreCase))
                 throw new TrackerException(
                     $"{request.RequestUri?.Host} answered {(int)response.StatusCode} with " +
                     $"{(string.IsNullOrEmpty(mediaType) ? "no content type" : mediaType)} instead " +
-                    "of JSON, which is what it does when the personal access token is wrong, " +
+                    $"of {expected}, which is what it does when the personal access token is wrong, " +
                     "expired, or lacks the scope for this call.",
                     response.StatusCode);
 
-            try
-            {
-                return JsonDocument.Parse(text);
-            }
-            catch (JsonException error)
-            {
-                throw new TrackerException(
-                    $"Could not read the answer from {request.RequestUri?.Host}: {error.Message}",
-                    response.StatusCode);
-            }
+            return text;
         }
     }
 

@@ -3,6 +3,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Workbench.App.ViewModels;
 using Workbench.App.Views;
+using Workbench.Core;
 
 namespace Workbench.App;
 
@@ -15,6 +16,10 @@ public partial class App : Application
         // to be told that rather than inherited.
         Localization.ApplyCulture();
         AvaloniaXamlLoader.Load(this);
+
+        // Also before any window exists, so it never opens in one theme and flashes to another.
+        Themes.Register(this);
+        Themes.Apply(SecretStore.LoadSettings().Theme);
     }
 
     public override void OnFrameworkInitializationCompleted()

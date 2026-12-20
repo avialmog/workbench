@@ -35,6 +35,27 @@ public sealed record JiraConnection(
     /// </summary>
     public const string ApiVersion = "3";
 
+    /// <summary>
+    /// The site address out of whatever was pasted, which is usually the address of a board or an
+    /// issue: "https://fabrikam.atlassian.net/browse/FAB-412" is the site
+    /// "https://fabrikam.atlassian.net".
+    ///
+    /// Only for hosts under atlassian.net, where the site is always the whole host. Jira Server
+    /// and Data Center can live under a path, such as https://example.local/jira, and nothing in
+    /// the address says where that path ends - so any other address is left as it was typed.
+    /// </summary>
+    public static string NormalizeSite(string entered)
+    {
+        var text = entered.Trim();
+        var candidate = text.Contains("://", StringComparison.Ordinal) ? text : $"https://{text}";
+
+        return Uri.TryCreate(candidate, UriKind.Absolute, out var url) &&
+               url.Scheme is "https" or "http" &&
+               url.Host.EndsWith(".atlassian.net", StringComparison.OrdinalIgnoreCase)
+            ? $"https://{url.Host}"
+            : text;
+    }
+
     [JsonIgnore]
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(ProjectKey) &&

@@ -17,6 +17,9 @@ public sealed record Settings
     /// <summary>Which tracker the work items list reads from.</summary>
     public WorkItemSourceKind WorkItemSource { get; init; } = WorkItemSourceKind.AzureDevOps;
 
+    /// <summary>How the window is coloured. A file from before this existed reads as System.</summary>
+    public AppTheme Theme { get; init; } = AppTheme.System;
+
     /// <summary>
     /// Whether the chosen work item source is ready to be used. Note that this is not the same
     /// question as whether pipelines will work: a person can read Jira issues with no Azure

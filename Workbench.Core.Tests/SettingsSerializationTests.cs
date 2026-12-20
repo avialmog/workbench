@@ -53,10 +53,16 @@ public class SettingsSerializationTests
             Azure = new Connection("contoso", "Fabrikam", "https://tfs.example.local/tfs"),
             Jira = new JiraConnection("https://fabrikam.atlassian.net", "user@fabrikam.com", "FAB"),
             WorkItemSource = WorkItemSourceKind.Jira,
+            Theme = AppTheme.Forest,
         };
 
         var round = JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(original));
 
         Assert.Equal(original, round);
     }
+
+    [Fact]
+    public void AFileFromBeforeThemesExistedFollowsTheSystem() =>
+        Assert.Equal(AppTheme.System,
+            JsonSerializer.Deserialize<Settings>("""{"WorkItemSource":0}""")!.Theme);
 }

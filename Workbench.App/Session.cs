@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Net.Http;
 using Workbench.Core;
 
@@ -23,7 +24,7 @@ public sealed class Session
     public Settings Settings { get; private set; } = new();
 
     /// <summary>Whichever tracker the work items list is reading from, or null when unconfigured.</summary>
-    public IWorkItemSource? WorkItems { get; private set; }
+    public IWorkItemSource? WorkItems { get; internal set; }
 
     /// <summary>Always Azure DevOps, or null when no organization is configured.</summary>
     public AzureDevOpsClient? Pipelines { get; private set; }
@@ -81,6 +82,28 @@ public sealed class Session
         }
 
         Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Changes the theme and remembers it, without touching the connections: no client is rebuilt
+    /// and <see cref="Changed"/> does not fire, so the lists keep their rows.
+    ///
+    /// The file is read again rather than written from <see cref="Settings"/>, so that this can
+    /// never save blank connections over real ones, whatever order things start in.
+    /// </summary>
+    public void UseTheme(AppTheme theme)
+    {
+        Themes.Apply(theme);
+        Settings = Settings with { Theme = theme };
+        try
+        {
+            SecretStore.SaveSettings(SecretStore.LoadSettings() with { Theme = theme });
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // The window has already changed colour. Not being able to remember that is not worth
+            // an error over the top of whatever the person was doing.
+        }
     }
 
     /// <summary>Reads what is on disk and connects from it. Called once at startup.</summary>

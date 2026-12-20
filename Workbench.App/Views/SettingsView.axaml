@@ -12,6 +12,14 @@
     <StackPanel Classes="page" MaxWidth="780" HorizontalAlignment="Left" Spacing="18">
 
       <StackPanel Spacing="6">
+        <TextBlock Text="{app:Tr setThemeHeading}" Classes="h1" />
+        <ComboBox Width="240" HorizontalAlignment="Left"
+                  ItemsSource="{Binding ThemeNames}"
+                  SelectedIndex="{Binding ThemeIndex}" />
+        <TextBlock Classes="hint" Text="{app:Tr setThemeHint}" />
+      </StackPanel>
+
+      <StackPanel Spacing="6">
         <TextBlock Text="{app:Tr setSourceHeading}" Classes="h1" />
         <ComboBox Width="240" HorizontalAlignment="Left"
                   ItemsSource="{Binding SourceNames}"

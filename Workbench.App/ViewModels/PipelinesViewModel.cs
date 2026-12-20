@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
@@ -13,6 +14,9 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
 {
     private CancellationTokenSource? inFlight;
 
+    /// <summary>Every run fetched; <see cref="Runs"/> is what the search left.</summary>
+    private IReadOnlyList<RunRow> loaded = [];
+
     public ObservableCollection<RunRow> Runs { get; } = [];
     public ObservableCollection<DefinitionFilter> Definitions { get; } = [];
 
@@ -21,6 +25,132 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
     [ObservableProperty] public partial string? Error { get; set; }
     [ObservableProperty] public partial string Status { get; set; } =
         Localization.Strings["pipeStatusNotConnected"];
+
+    // ---- the search box above the list ------------------------------------------------------
+
+    /// <summary>What the search box holds. See <see cref="ListSearch"/>.</summary>
+    [ObservableProperty] public partial string Find { get; set; } = "";
+
+    partial void OnFindChanged(string value) => ShowMatches();
+
+    partial void OnStatusChanged(string value) => OnPropertyChanged(nameof(StatusLine));
+
+    /// <summary>The status, or while searching, how many of the loaded rows are showing.</summary>
+    public string StatusLine => string.IsNullOrWhiteSpace(Find) || loaded.Count == 0
+        ? Status
+        : Text.Format("findShown", Runs.Count, loaded.Count);
+
+    /// <summary>
+    /// Puts new results in the rows there already are. This runs on a timer, and a list that shut
+    /// whatever was open in it every minute could not be read.
+    /// </summary>
+    internal void Show(IReadOnlyList<PipelineRun> runs)
+    {
+        var existing = loaded.DistinctBy(row => row.Run.Id).ToDictionary(row => row.Run.Id);
+        loaded = [.. runs.Select(run =>
+        {
+            if (!existing.TryGetValue(run.Id, out var row)) return new RunRow(run, () => session.Pipelines);
+
+            var wasGoing = !row.Run.IsFinished;
+            row.Run = run;
+            // A finished run has nothing new to say; one that was still going has.
+            if (row.IsOpen && wasGoing) _ = row.ReadAsync();
+            return row;
+        })];
+        ShowMatches();
+    }
+
+    private void ShowMatches()
+    {
+        var selected = Selected;
+        Rows.Sync(Runs, [.. Sort.Apply(loaded, row => SortKey(Sort.Column, row))
+            .Where(row => ListSearch.Matches(Find, row.Run.PipelineName, row.Run.Number, row.Run.ShortBranch,
+                row.OutcomeText, row.Run.RequestedFor))]);
+
+        Selected = selected is not null && Runs.Contains(selected) ? selected : null;
+        OnPropertyChanged(nameof(StatusLine));
+    }
+
+    private void Count()
+    {
+        RunningCount = loaded.Count(r => r.Run.Outcome is RunOutcome.Running or RunOutcome.Waiting);
+        FailedCount = loaded.Count(r => r.Run.Outcome is RunOutcome.Failed);
+    }
+
+    // ---- sorting ----------------------------------------------------------------------------
+
+    /// <summary>Starts as the order the server answers in, so the arrow is true from the start.</summary>
+    [ObservableProperty] public partial ListSort Sort { get; set; } = new("queued", true);
+
+    partial void OnSortChanged(ListSort value) => ShowMatches();
+
+    [RelayCommand]
+    private void SortBy(string column) =>
+        Sort = Sort.Click(column, startsDescending: column is "queued" or "run" or "took");
+
+    internal static object? SortKey(string column, RunRow row) => column switch
+    {
+        "pipeline" => row.Run.PipelineName,
+        // The id rather than the number, whose format each pipeline chooses for itself.
+        "run" => row.Run.Id,
+        "branch" => row.Run.ShortBranch,
+        "outcome" => row.OutcomeText,
+        "took" => row.Run.Duration(DateTimeOffset.UtcNow),
+        "queued" => row.Run.QueuedAt,
+        "for" => row.Run.RequestedFor,
+        _ => throw new ArgumentOutOfRangeException(nameof(column), column, "No such column."),
+    };
+
+    // ---- whose runs -------------------------------------------------------------------------
+
+    private IReadOnlyList<Person> people = [];
+    private bool askedForPeople;
+
+    /// <summary>Who a run was for: anyone, then everyone in the project by name.</summary>
+    public string[] PeopleNames => [Text["pipeAnyone"], .. people.Select(p => p.Name)];
+
+    public bool HasPeople => people.Count > 0;
+
+    [ObservableProperty] public partial int PersonIndex { get; set; }
+
+    private bool renewingPeople;
+
+    partial void OnPersonIndexChanged(int value)
+    {
+        if (!renewingPeople) Reload();
+    }
+
+    /// <summary>Replacing a ComboBox's items clears its selection, which is not a filter changing.</summary>
+    private void RenewPeople(int index)
+    {
+        renewingPeople = true;
+        try
+        {
+            OnPropertyChanged(nameof(PeopleNames));
+            OnPropertyChanged(nameof(HasPeople));
+            PersonIndex = Math.Clamp(index, 0, people.Count);
+        }
+        finally
+        {
+            renewingPeople = false;
+        }
+    }
+
+    private async Task LoadPeopleAsync(AzureDevOpsClient client)
+    {
+        askedForPeople = true;
+        try
+        {
+            var found = await client.ListPeopleAsync();
+            if (!ReferenceEquals(client, session.Pipelines)) return;
+            people = found;
+            RenewPeople(PersonIndex);
+        }
+        catch (TrackerException)
+        {
+            // Costs this filter, which stays hidden.
+        }
+    }
 
     public int[] Counts { get; } = [25, 50, 100, 200];
 
@@ -61,7 +191,7 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
             // Said plainly, because reading work items from Jira and leaving Azure DevOps
             // unconfigured is a perfectly reasonable thing to have done.
             Status = Text["pipeStatusNotConnected"];
-            Runs.Clear();
+            Show([]);
             return;
         }
 
@@ -76,24 +206,16 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
         try
         {
             if (Definitions.Count == 0) await LoadDefinitionsAsync(client, token);
+            if (!askedForPeople) _ = LoadPeopleAsync(client);
 
             var chosen = Definitions.Where(d => d.Selected).Select(d => d.Id).ToArray();
-            var runs = await client.GetRunsAsync(Counts[Math.Clamp(CountIndex, 0, Counts.Length - 1)], chosen, token);
+            var runs = await client.GetRunsAsync(Counts[Math.Clamp(CountIndex, 0, Counts.Length - 1)], chosen,
+                people.ElementAtOrDefault(PersonIndex - 1)?.Id, token);
             if (token.IsCancellationRequested) return;
 
-            // The selection is restored by run id rather than by row, because every row object is
-            // new after a refresh and an auto-refreshing list that keeps losing the selected run
-            // cannot be read.
-            var selectedId = Selected?.Run.Id;
+            Show(runs);
 
-            Runs.Clear();
-            foreach (var run in runs) Runs.Add(new RunRow(run));
-
-            if (selectedId is { } id)
-                Selected = Runs.FirstOrDefault(r => r.Run.Id == id);
-
-            RunningCount = runs.Count(r => r.Outcome is RunOutcome.Running or RunOutcome.Waiting);
-            FailedCount = runs.Count(r => r.Outcome is RunOutcome.Failed);
+            Count();
 
             Status = runs.Count == 0
                 ? Text["pipeStatusNone"]
@@ -150,13 +272,19 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
     private void ClearFilters()
     {
         foreach (var definition in Definitions) definition.SetWithoutReloading(false);
+        Find = "";
+        RenewPeople(0);
         Reload();
     }
 
     public void OnSessionChanged()
     {
-        Runs.Clear();
+        Show([]);
+        CloseRunForm();
         Definitions.Clear();
+        askedForPeople = false;
+        people = [];
+        RenewPeople(0);
         RunningCount = 0;
         FailedCount = 0;
         Status = Text[session.HasPipelines ? "pipeStatusLoading" : "pipeStatusNotConnected"];
@@ -166,69 +294,12 @@ public partial class PipelinesViewModel(Session session) : ViewModelBase
     protected override void OnLanguageChanged()
     {
         base.OnLanguageChanged();
+        RenewPeople(PersonIndex);
         if (!session.HasPipelines) Status = Text["pipeStatusNotConnected"];
         // Each row renders its own outcome and duration, and a record cannot be told that the
         // language changed, so every row is asked to re-read.
-        foreach (var row in Runs) row.Retranslate();
-    }
-
-    /// <summary>
-    /// A run as the list shows it. The wrapper exists for one reason: the elapsed time of an
-    /// unfinished run changes every second, and a record cannot raise a change notification.
-    /// </summary>
-    public sealed partial class RunRow(PipelineRun run) : ObservableObject
-    {
-        public PipelineRun Run { get; } = run;
-
-        private static Strings Text => Localization.Strings;
-
-        public string Elapsed => Run.Duration(DateTimeOffset.UtcNow) switch
-        {
-            null => "",
-            { TotalHours: >= 1 } span => Text.Format("pipeElapsedHours", (int)span.TotalHours, span.Minutes),
-            { TotalMinutes: >= 1 } span => Text.Format("pipeElapsedMinutes", (int)span.TotalMinutes, span.Seconds),
-            var span => Text.Format("pipeElapsedSeconds", span!.Value.Seconds),
-        };
-
-        public string Queued => Run.QueuedAt is { } at ? at.ToLocalTime().ToString("ddd HH:mm") : "";
-
-        public string Glyph => Run.Outcome switch
-        {
-            RunOutcome.Succeeded => "✓",
-            RunOutcome.PartiallySucceeded => "⚠",
-            RunOutcome.Failed => "✕",
-            RunOutcome.Canceled => "⌀",
-            RunOutcome.Running => "▶",
-            RunOutcome.Waiting => "○",
-            _ => "?",
-        };
-
-        /// <summary>
-        /// The outcome in words, including the server's own words when this program does not
-        /// recognise the state. A row reading "?" with no explanation is worse than a long label.
-        /// </summary>
-        public string OutcomeText => Run.Outcome switch
-        {
-            RunOutcome.Succeeded => Text["outcomeSucceeded"],
-            RunOutcome.PartiallySucceeded => Text["outcomePartly"],
-            RunOutcome.Failed => Text["outcomeFailed"],
-            RunOutcome.Canceled => Text["outcomeCanceled"],
-            RunOutcome.Running => Text["outcomeRunning"],
-            RunOutcome.Waiting => Text["outcomeWaiting"],
-            // The server's own word, left as it came: inventing a Hebrew rendering of a status
-            // nobody has seen before would be guessing twice over.
-            _ => string.IsNullOrEmpty(Run.RawResult)
-                ? Text.Format("outcomeUnknownStatus", Run.RawStatus)
-                : Text.Format("outcomeUnknownResult", Run.RawResult),
-        };
-
-        public void Retime() => OnPropertyChanged(nameof(Elapsed));
-
-        public void Retranslate()
-        {
-            OnPropertyChanged(nameof(Elapsed));
-            OnPropertyChanged(nameof(OutcomeText));
-        }
+        foreach (var row in loaded) row.Retranslate();
+        OnPropertyChanged(nameof(StatusLine));
     }
 
     public sealed partial class DefinitionFilter(PipelineDefinition definition, PipelinesViewModel owner)

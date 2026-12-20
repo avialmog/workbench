@@ -25,6 +25,27 @@ public partial class SettingsViewModel : ViewModelBase
         JiraProjectKey = stored.Jira.ProjectKey;
         JiraTokenKindIndex = (int)stored.Jira.TokenKind;
         SourceIndex = (int)stored.WorkItemSource;
+        ThemeIndex = (int)Themes.Current;
+    }
+
+    // ---- appearance -------------------------------------------------------------------------
+
+    /// <summary>Built fresh on each read, so it follows the language.</summary>
+    public string[] ThemeNames => NamesOfThemes();
+
+    internal static string[] NamesOfThemes() =>
+        [.. Enum.GetValues<AppTheme>().Select(theme => Localization.Strings["theme" + theme])];
+
+    [ObservableProperty] public partial int ThemeIndex { get; set; }
+
+    /// <summary>
+    /// Applied and saved at once, unlike the rest of this page: there is nothing to test, and a
+    /// theme is chosen by looking at it. The -1 is a ComboBox whose list is being replaced.
+    /// </summary>
+    partial void OnThemeIndexChanged(int value)
+    {
+        if (value < 0 || (AppTheme)value == Themes.Current) return;
+        session.UseTheme((AppTheme)value);
     }
 
     // ---- where the work items come from -----------------------------------------------------
@@ -113,8 +134,11 @@ public partial class SettingsViewModel : ViewModelBase
         IsBusy = true;
         try
         {
+            // Put back in the box, so that what is tested and saved is what the page shows.
+            JiraSite = JiraConnection.NormalizeSite(JiraSite);
+
             var azure = new Connection(Organization.Trim(), Project.Trim(), ServerUrl.Trim());
-            var jira = new JiraConnection(JiraSite.Trim(), JiraEmail.Trim(), JiraProjectKey.Trim(),
+            var jira = new JiraConnection(JiraSite, JiraEmail.Trim(), JiraProjectKey.Trim(),
                 (JiraTokenKind)Math.Clamp(JiraTokenKindIndex, 0, 1));
             var source = (WorkItemSourceKind)SourceIndex;
 
@@ -151,7 +175,7 @@ public partial class SettingsViewModel : ViewModelBase
             if (azureToken.Length > 0) SecretStore.Save(SecretStore.AzureToken, azureToken);
             if (jiraToken.Length > 0) SecretStore.Save(SecretStore.JiraToken, jiraToken);
 
-            var settings = new Settings { Azure = azure, Jira = jira, WorkItemSource = source };
+            var settings = session.Settings with { Azure = azure, Jira = jira, WorkItemSource = source };
             SecretStore.SaveSettings(settings);
 
             AzureTokenEntry = "";
@@ -282,6 +306,10 @@ public partial class SettingsViewModel : ViewModelBase
         var tokenKind = JiraTokenKindIndex;
         OnPropertyChanged(nameof(JiraTokenKindNames));
         JiraTokenKindIndex = Math.Clamp(tokenKind, 0, JiraTokenKindNames.Length - 1);
+
+        var theme = ThemeIndex;
+        OnPropertyChanged(nameof(ThemeNames));
+        ThemeIndex = theme;
 
         // An error or a confirmation written in the old language is not re-translated: it
         // describes something that already happened, and re-rendering it would mean keeping the

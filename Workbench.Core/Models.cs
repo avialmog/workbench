@@ -33,12 +33,15 @@ public sealed record WorkItem
     /// <summary>The display name, or an empty string when nobody is assigned.</summary>
     public string AssignedTo { get; init; } = "";
 
+    /// <summary>Who raised it: Jira's reporter, and in Azure DevOps whoever created it.</summary>
+    public string Reporter { get; init; } = "";
+
     public DateTimeOffset? ChangedDate { get; init; }
     public DateTimeOffset? CreatedDate { get; init; }
 
     /// <summary>
-    /// Azure DevOps' iteration path. Empty for Jira, where the sprint is a custom field whose id
-    /// differs between sites, so there is nothing to read without guessing.
+    /// Azure DevOps' iteration path, or the name of the Jira sprint. Empty when the item is in none,
+    /// and for a Jira site that will not say which of its custom fields holds the sprint.
     /// </summary>
     public string IterationPath { get; init; } = "";
 
@@ -98,6 +101,10 @@ public sealed record PipelineRun
     public required string Number { get; init; }
 
     public required string PipelineName { get; init; }
+
+    /// <summary>Which pipeline it was a run of, for running it again.</summary>
+    public int DefinitionId { get; init; }
+
     public required RunOutcome Outcome { get; init; }
 
     /// <summary>The raw status and result, kept so an unknown outcome can still be read.</summary>

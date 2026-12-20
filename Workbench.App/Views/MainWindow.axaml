@@ -8,7 +8,7 @@
         x:Class="Workbench.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         Icon="/Assets/avalonia-logo.ico"
-        Width="1200" Height="720" MinWidth="860" MinHeight="440"
+        Width="1380" Height="760" MinWidth="1160" MinHeight="440"
         Title="Workbench"
         FlowDirection="{Binding FlowDirection}">
 

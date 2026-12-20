@@ -1,0 +1,98 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Workbench.App.ViewModels"
+             xmlns:app="using:Workbench.App"
+             x:Class="Workbench.App.Views.FieldsView"
+             x:DataType="vm:FieldSet">
+
+  <!-- A form made of whatever fields it is given: a work item's, or a pipeline's parameters. The
+       dot beside a name marks what has been changed and not yet saved. -->
+  <StackPanel Spacing="12">
+
+    <ItemsControl ItemsSource="{Binding Title}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:FieldEdit">
+          <StackPanel Spacing="5">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <TextBlock Text="{Binding Name}" Classes="label" />
+              <TextBlock Text="●" Classes="changed" IsVisible="{Binding IsChanged}" />
+            </StackPanel>
+            <TextBox Text="{Binding Value}" />
+          </StackPanel>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <ItemsControl ItemsSource="{Binding Short}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <WrapPanel />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:FieldEdit">
+          <StackPanel Spacing="5" Width="226" Margin="0,0,14,12">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <TextBlock Text="{Binding Name}" Classes="label" TextTrimming="CharacterEllipsis"
+                         MaxWidth="205" ToolTip.Tip="{Binding Name}" />
+              <TextBlock Text="●" Classes="changed" IsVisible="{Binding IsChanged}" />
+            </StackPanel>
+            <TextBox Text="{Binding Value}" PlaceholderText="{Binding Hint}" IsVisible="{Binding IsLine}" />
+            <TextBox Text="{Binding Value}" PasswordChar="•" IsVisible="{Binding IsSecret}"
+                     PlaceholderText="{app:Tr fieldSecretHint}" />
+            <ComboBox ItemsSource="{Binding People}" IsEditable="True" Text="{Binding Value, Mode=TwoWay}"
+                      PlaceholderText="{Binding Hint}" HorizontalAlignment="Stretch"
+                      IsVisible="{Binding IsPerson}" />
+            <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Choice}"
+                      HorizontalAlignment="Stretch" IsVisible="{Binding IsChoice}"
+                      DisplayMemberBinding="{Binding Name}" />
+          </StackPanel>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <ItemsControl ItemsSource="{Binding Long}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:FieldEdit">
+          <StackPanel Spacing="5" Margin="0,0,0,12">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <TextBlock Text="{Binding Name}" Classes="label" />
+              <TextBlock Text="●" Classes="changed" IsVisible="{Binding IsChanged}" />
+            </StackPanel>
+            <TextBox Text="{Binding Value}" AcceptsReturn="True" TextWrapping="Wrap"
+                     MinHeight="64" MaxHeight="260" IsVisible="{Binding IsMultiLine}" />
+            <ItemsControl ItemsSource="{Binding Checks}" IsVisible="{Binding IsMultiChoice}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:OptionCheck">
+                  <CheckBox Content="{Binding Option.Name}" IsChecked="{Binding IsChecked}" Margin="0,0,16,0" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <TextBlock Text="{app:Tr fieldKeptHint}" Classes="hint" IsVisible="{Binding HasKeptParts}" />
+
+    <StackPanel Spacing="6" IsVisible="{Binding Fixed.Count}">
+      <TextBlock Text="{app:Tr fieldFixedHeading}" Classes="label" />
+      <ItemsControl ItemsSource="{Binding Fixed}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:FieldEdit">
+            <DockPanel Margin="0,1">
+              <TextBlock Text="{Binding Name}" Classes="subtle" Width="180" TextTrimming="CharacterEllipsis" />
+              <SelectableTextBlock Text="{Binding Field.Value}" TextWrapping="Wrap" MaxHeight="160" />
+            </DockPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+
+  </StackPanel>
+</UserControl>

@@ -25,6 +25,12 @@ public sealed record WorkItemQuery
 {
     public WorkItemScope Scope { get; init; } = WorkItemScope.AssignedToMe;
 
+    /// <summary>
+    /// Assigned to this person rather than to whoever <see cref="Scope"/> says, or null. This is
+    /// <see cref="Person.Id"/>, not a name, because two people can have the same one.
+    /// </summary>
+    public string? AssignedTo { get; init; }
+
     /// <summary>Hide work items that are finished.</summary>
     public bool OpenOnly { get; init; } = true;
 
@@ -33,6 +39,12 @@ public sealed record WorkItemQuery
     /// ("Bug", "User Story", "Story", "Sub-task"), so nothing is hard-coded.
     /// </summary>
     public IReadOnlyList<string> Types { get; init; } = [];
+
+    /// <summary>
+    /// Restrict to these states, or leave it to <see cref="OpenOnly"/> when empty. A state named
+    /// here wins over OpenOnly, since asking for Closed and for open items is asking for nothing.
+    /// </summary>
+    public IReadOnlyList<string> States { get; init; } = [];
 
     /// <summary>Only items touched within this many days, or every item when null.</summary>
     public int? ChangedWithinDays { get; init; }
@@ -59,13 +71,16 @@ public sealed record WorkItemQuery
 
         var identity = Scope switch
         {
+            _ when AssignedTo is { } person => $"[System.AssignedTo] = {WiqlLiteral(person)}",
             WorkItemScope.AssignedToMe => "[System.AssignedTo] = @me",
             WorkItemScope.CreatedByMe => "[System.CreatedBy] = @me",
             _ => "",
         };
         if (identity.Length > 0) where.Add(identity);
 
-        if (OpenOnly)
+        if (States.Count > 0)
+            where.Add($"[System.State] IN ({string.Join(", ", States.Select(WiqlLiteral))})");
+        else if (OpenOnly)
             where.Add($"[System.State] NOT IN ({string.Join(", ", TerminalStates.Select(WiqlLiteral))})");
 
         if (Types.Count > 0)
@@ -102,6 +117,7 @@ public sealed record WorkItemQuery
         "System.Title",
         "System.State",
         "System.AssignedTo",
+        "System.CreatedBy",
         "System.ChangedDate",
         "System.CreatedDate",
         "System.IterationPath",
@@ -124,6 +140,7 @@ public sealed record WorkItemQuery
 
         var identity = Scope switch
         {
+            _ when AssignedTo is { } person => $"assignee = {JqlLiteral(person)}",
             // currentUser() rather than an account id: the server resolves it from the credential
             // the request was made with, so nothing here has to know who that is.
             WorkItemScope.AssignedToMe => "assignee = currentUser()",
@@ -135,7 +152,10 @@ public sealed record WorkItemQuery
         // statusCategory, not a list of status names. Every Jira workflow is different and a
         // project can rename every status it has, but the three categories are fixed, and "not
         // in the Done category" is exactly the question being asked.
-        if (OpenOnly) where.Add("statusCategory != Done");
+        if (States.Count > 0)
+            where.Add($"status in ({string.Join(", ", States.Select(JqlLiteral))})");
+        else if (OpenOnly)
+            where.Add("statusCategory != Done");
 
         if (Types.Count > 0)
             where.Add($"issuetype in ({string.Join(", ", Types.Select(JqlLiteral))})");
@@ -170,6 +190,7 @@ public sealed record WorkItemQuery
         "status",
         "issuetype",
         "assignee",
+        "reporter",
         "updated",
         "created",
         "labels",

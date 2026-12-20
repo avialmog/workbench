@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Workbench.App.ViewModels"
              xmlns:app="using:Workbench.App"
+             xmlns:views="using:Workbench.App.Views"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d" d:DesignWidth="1200" d:DesignHeight="640"
@@ -12,17 +13,27 @@
     <app:OutcomeBrushConverter x:Key="OutcomeBrush" />
   </UserControl.Resources>
 
-  <Grid ColumnDefinitions="230,*">
+  <Grid ColumnDefinitions="290,*">
 
     <Border Grid.Column="0" Classes="sidebar">
       <ScrollViewer>
         <StackPanel Spacing="14">
+
+          <Button Content="{app:Tr runOpen}" HorizontalAlignment="Stretch"
+                  Command="{Binding OpenRunFormCommand}" />
 
           <StackPanel Spacing="6">
             <TextBlock Text="{app:Tr pipeRunsToFetch}" Classes="label" />
             <ComboBox HorizontalAlignment="Stretch"
                       ItemsSource="{Binding Counts}"
                       SelectedIndex="{Binding CountIndex}" />
+          </StackPanel>
+
+          <StackPanel Spacing="6" IsVisible="{Binding HasPeople}">
+            <TextBlock Text="{app:Tr pipeColFor}" Classes="label" />
+            <ComboBox HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding PeopleNames}"
+                      SelectedIndex="{Binding PersonIndex}" />
           </StackPanel>
 
           <StackPanel Spacing="6" IsVisible="{Binding Definitions.Count}">
@@ -45,14 +56,55 @@
 
     <DockPanel Grid.Column="1">
 
+      <!-- Starting a pipeline. Over the list, so that the new run is seen to arrive in it. -->
+      <Border DockPanel.Dock="Top" Classes="statusbar" IsVisible="{Binding IsRunFormOpen}">
+        <ScrollViewer MaxHeight="420">
+          <StackPanel Spacing="12" Margin="0,0,12,0">
+            <TextBlock Text="{app:Tr runHeading}" Classes="h2" />
+            <WrapPanel>
+              <StackPanel Spacing="5" Width="340" Margin="0,0,14,0">
+                <TextBlock Text="{app:Tr pipeColPipeline}" Classes="label" />
+                <ComboBox ItemsSource="{Binding Definitions}" SelectedItem="{Binding RunDefinition}"
+                          HorizontalAlignment="Stretch" DisplayMemberBinding="{Binding Name}" />
+              </StackPanel>
+              <StackPanel Spacing="5" Width="240">
+                <TextBlock Text="{app:Tr pipeColBranch}" Classes="label" />
+                <TextBox Text="{Binding RunBranch}" ToolTip.Tip="{app:Tr runBranchTip}" FlowDirection="LeftToRight">
+                  <TextBox.KeyBindings>
+                    <KeyBinding Gesture="Enter" Command="{Binding ReadRunParametersCommand}" />
+                  </TextBox.KeyBindings>
+                </TextBox>
+              </StackPanel>
+            </WrapPanel>
+            <ProgressBar Classes="thin" IsIndeterminate="True" IsVisible="{Binding IsRunBusy}" />
+            <TextBlock Text="{Binding RunNotice}" Classes="hint"
+                       IsVisible="{Binding RunNotice, Converter={x:Static ObjectConverters.IsNotNull}}" />
+            <views:FieldsView DataContext="{Binding RunFields}"
+                              IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}" />
+            <Border Classes="error" IsVisible="{Binding RunError, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <SelectableTextBlock Text="{Binding RunError}" TextWrapping="Wrap" />
+            </Border>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="{app:Tr runStart}" Classes="accent" Command="{Binding StartRunCommand}"
+                      IsEnabled="{Binding CanStartRun}" />
+              <Button Content="{app:Tr editCancel}" Command="{Binding CloseRunFormCommand}" />
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+
       <Border DockPanel.Dock="Top" Classes="statusbar">
-        <Grid ColumnDefinitions="Auto,*,Auto">
-          <TextBlock Grid.Column="0" Text="{Binding Status}" VerticalAlignment="Center" />
-          <ProgressBar Grid.Column="1" Classes="thin" IsIndeterminate="True" Margin="12,0"
+        <Grid ColumnDefinitions="*,Auto,220,Auto">
+          <TextBlock Grid.Column="0" Text="{Binding StatusLine}" VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusLine}" />
+          <ProgressBar Grid.Column="1" Classes="thin" IsIndeterminate="True" Width="80" Margin="12,0"
                        IsVisible="{Binding IsBusy}" />
+          <TextBox Grid.Column="2" Classes="clearButton" Margin="0,0,10,0"
+                   PlaceholderText="{app:Tr findHint}" ToolTip.Tip="{app:Tr findTip}"
+                   Text="{Binding Find}" />
           <!-- Disabled with nothing selected: the command is harmless when there is no
                selection, but a button that can be pressed and does nothing is a bug report. -->
-          <Button Grid.Column="2" Content="{app:Tr pipeOpenInBrowser}"
+          <Button Grid.Column="3" Content="{app:Tr pipeOpenInBrowser}"
                   Command="{Binding OpenInBrowserCommand}"
                   IsEnabled="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}" />
         </Grid>
@@ -63,36 +115,135 @@
       </Border>
 
       <Border DockPanel.Dock="Top" Classes="columns">
-        <Grid ColumnDefinitions="28,136,*,124,176,84,96,150">
-          <TextBlock Grid.Column="1" Text="{app:Tr pipeColOutcome}" />
-          <TextBlock Grid.Column="2" Text="{app:Tr pipeColPipeline}" />
-          <TextBlock Grid.Column="3" Text="{app:Tr pipeColRun}" />
-          <TextBlock Grid.Column="4" Text="{app:Tr pipeColBranch}" />
-          <TextBlock Grid.Column="5" Text="{app:Tr pipeColTook}" />
-          <TextBlock Grid.Column="6" Text="{app:Tr pipeColQueued}" />
-          <TextBlock Grid.Column="7" Text="{app:Tr pipeColFor}" />
+        <Grid ColumnDefinitions="24,24,*,104,112,136,94,90,96">
+          <Button Grid.Column="2" Classes="column" Command="{Binding SortByCommand}" CommandParameter="pipeline"
+                  ToolTip.Tip="{app:Tr sortTip}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{app:Tr pipeColPipeline}" />
+              <TextBlock Text="{Binding Sort[pipeline]}" />
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="3" Classes="column" Command="{Binding SortByCommand}" CommandParameter="run"
+                  ToolTip.Tip="{app:Tr sortTip}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{app:Tr pipeColRun}" />
+              <TextBlock Text="{Binding Sort[run]}" />
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="4" Classes="column" Command="{Binding SortByCommand}" CommandParameter="branch"
+                  ToolTip.Tip="{app:Tr sortTip}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{app:Tr pipeColBranch}" />
+              <TextBlock Text="{Binding Sort[branch]}" />
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="5" Classes="column" Command="{Binding SortByCommand}" CommandParameter="outcome"
+                  ToolTip.Tip="{app:Tr sortTip}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{app:Tr pipeColOutcome}" />
+              <TextBlock Text="{Binding Sort[outcome]}" />
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="6" Classes="column" Command="{Binding SortByCommand}" CommandParameter="took"
+                  ToolTip.Tip="{app:Tr sortTip}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{app:Tr pipeColTook}" />
+              <TextBlock Text="{Binding Sort[took]}" />
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="7" Classes="column" Command="{Binding SortByCommand}" CommandParameter="queued"
+                  ToolTip.Tip="{app:Tr sortTip}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{app:Tr pipeColQueued}" />
+              <TextBlock Text="{Binding Sort[queued]}" />
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="8" Classes="column" Command="{Binding SortByCommand}" CommandParameter="for"
+                  ToolTip.Tip="{app:Tr sortTip}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{app:Tr pipeColFor}" />
+              <TextBlock Text="{Binding Sort[for]}" />
+            </StackPanel>
+          </Button>
         </Grid>
       </Border>
 
-      <ListBox ItemsSource="{Binding Runs}" SelectedItem="{Binding Selected}" Classes="rows">
+      <ListBox x:Name="List" ItemsSource="{Binding Runs}" SelectedItem="{Binding Selected}"
+               Classes="rows" DoubleTapped="OnRowDoubleTapped">
         <ListBox.ItemTemplate>
-          <DataTemplate x:DataType="vm:PipelinesViewModel+RunRow">
-            <Grid ColumnDefinitions="28,136,*,124,176,84,96,150">
-              <!-- The glyph carries the colour; the word beside it carries the meaning. Neither
-                   depends on the other being readable. -->
-              <TextBlock Grid.Column="0" Text="{Binding Glyph}" FontSize="15"
-                         Foreground="{Binding Run.Outcome, Converter={StaticResource OutcomeBrush}}" />
-              <TextBlock Grid.Column="1" Text="{Binding OutcomeText}" />
-              <TextBlock Grid.Column="2" Text="{Binding Run.PipelineName}"
-                         TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Run.PipelineName}" />
-              <TextBlock Grid.Column="3" Text="{Binding Run.Number}" Classes="subtle" />
-              <TextBlock Grid.Column="4" Text="{Binding Run.ShortBranch}" Classes="subtle"
-                         TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Run.Branch}" />
-              <TextBlock Grid.Column="5" Text="{Binding Elapsed}" />
-              <TextBlock Grid.Column="6" Text="{Binding Queued}" Classes="subtle" />
-              <TextBlock Grid.Column="7" Text="{Binding Run.RequestedFor}" Classes="subtle"
-                         TextTrimming="CharacterEllipsis" />
-            </Grid>
+          <DataTemplate x:DataType="vm:RunRow">
+            <StackPanel>
+              <Grid ColumnDefinitions="24,24,*,104,112,136,94,90,96">
+                <Button Grid.Column="0" Classes="opener" Content="{Binding OpenGlyph}" Command="{Binding ToggleCommand}"
+                        ToolTip.Tip="{app:Tr runOpenTip}" />
+                <!-- The glyph carries the colour; the word beside it carries the meaning. Neither
+                     depends on the other being readable. -->
+                <TextBlock Grid.Column="1" Text="{Binding Glyph}" FontSize="15"
+                           Foreground="{Binding Run.Outcome, Converter={StaticResource OutcomeBrush}}" />
+                <TextBlock Grid.Column="2" Text="{Binding Run.PipelineName}" TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding Run.PipelineName}" />
+                <TextBlock Grid.Column="3" Text="{Binding Run.Number}" Classes="subtle" TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding Run.Number}" />
+                <TextBlock Grid.Column="4" Text="{Binding Run.ShortBranch}" Classes="subtle" TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding Run.Branch}" />
+                <TextBlock Grid.Column="5" Text="{Binding OutcomeText}" TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding OutcomeText}" />
+                <TextBlock Grid.Column="6" Text="{Binding Elapsed}" />
+                <TextBlock Grid.Column="7" Text="{Binding Queued}" Classes="subtle" />
+                <TextBlock Grid.Column="8" Text="{Binding Run.RequestedFor}" Classes="subtle" TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding Run.RequestedFor}" />
+              </Grid>
+
+              <ContentControl Content="{Binding Shown}" HorizontalContentAlignment="Stretch">
+                <ContentControl.DataTemplates>
+                  <DataTemplate x:DataType="vm:RunRow">
+                    <Border Classes="card opened" KeyDown="OnOpenedKeyDown">
+                      <StackPanel Spacing="12">
+                        <ProgressBar Classes="thin" IsIndeterminate="True" IsVisible="{Binding IsReading}" />
+                        <Border Classes="error" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+                          <SelectableTextBlock Text="{Binding Error}" TextWrapping="Wrap" />
+                        </Border>
+                        <ItemsControl ItemsSource="{Binding Panel.Facts}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:RunFact">
+                              <DockPanel Margin="0,1">
+                                <TextBlock Text="{Binding Name}" Classes="subtle" Width="150" />
+                                <SelectableTextBlock Text="{Binding Value}" TextWrapping="Wrap" />
+                              </DockPanel>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <StackPanel Spacing="6" IsVisible="{Binding Panel.HasSteps, FallbackValue=False}">
+                          <TextBlock Text="{app:Tr runSteps}" Classes="label" />
+                          <ItemsControl ItemsSource="{Binding Panel.Steps}">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate x:DataType="vm:RunStepLine">
+                                <StackPanel Margin="{Binding Indent}">
+                                  <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="{Binding Glyph}" Width="16"
+                                               Foreground="{Binding Step.Outcome, Converter={StaticResource OutcomeBrush}}" />
+                                    <TextBlock Text="{Binding Step.Name}" />
+                                    <TextBlock Text="{Binding Took}" Classes="subtle" />
+                                  </StackPanel>
+                                  <SelectableTextBlock Text="{Binding Issues}" Classes="code" Margin="24,2,0,4"
+                                                       TextWrapping="Wrap" IsVisible="{Binding HasIssues}" />
+                                </StackPanel>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <Button Content="{app:Tr runThis}"
+                                  Command="{Binding $parent[ListBox].((vm:PipelinesViewModel)DataContext).OpenRunFormCommand}"
+                                  CommandParameter="{Binding}" />
+                          <Button Content="{app:Tr runRefresh}" Command="{Binding ReadCommand}" />
+                        </StackPanel>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ContentControl.DataTemplates>
+              </ContentControl>
+            </StackPanel>
           </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>

@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
   <!-- Every colour here is taken from the theme's own resources rather than written as a hex
-       value, so the window follows the system between light and dark without a second palette.
+       value, so the window follows whichever theme is chosen; the coloured ones are in Themes.cs.
        The three status colours in OutcomeBrushConverter are the only fixed ones, because a
        pipeline's outcome means the same thing under either theme. -->
 
@@ -59,8 +59,13 @@
     <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
   </Style>
 
+  <!-- Room for the scroll bar, which is otherwise drawn over the ends of the boxes. -->
+  <Style Selector="Border.sidebar > ScrollViewer > StackPanel">
+    <Setter Property="Margin" Value="0,0,12,0" />
+  </Style>
+
   <Style Selector="Border.sidebar">
-    <Setter Property="Padding" Value="14" />
+    <Setter Property="Padding" Value="14,14,4,14" />
     <Setter Property="Background" Value="{DynamicResource SolidBackgroundFillColorSecondaryBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
     <Setter Property="BorderThickness" Value="0,0,1,0" />
@@ -79,7 +84,7 @@
   <!-- The column headings. Deliberately quiet: in a list this dense the headings are read once
        and the rows are read continuously. -->
   <Style Selector="Border.columns">
-    <Setter Property="Padding" Value="22,6,22,6" />
+    <Setter Property="Padding" Value="18,4" />
     <Setter Property="Background" Value="{DynamicResource SolidBackgroundFillColorSecondaryBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
     <Setter Property="BorderThickness" Value="0,0,0,1" />
@@ -97,8 +102,11 @@
   </Style>
 
   <Style Selector="ListBox.rows ListBoxItem">
-    <Setter Property="Padding" Value="14,5" />
+    <Setter Property="Padding" Value="14,7" />
     <Setter Property="MinHeight" Value="0" />
+    <!-- Load-bearing. Rows are otherwise only as wide as their own text, so each one sizes its
+         title column differently and no column lines up with the next row or the headings. -->
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
   </Style>
 
   <!-- A gutter between columns, in the rows and in the header that labels them. Without it a
@@ -108,10 +116,49 @@
        lines up with the header's own padding. -->
   <Style Selector="ListBox.rows ListBoxItem Grid > TextBlock">
     <Setter Property="Margin" Value="0,0,14,0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
 
-  <Style Selector="Border.columns > Grid > TextBlock">
-    <Setter Property="Margin" Value="0,0,14,0" />
+  <Style Selector="Button.id">
+    <Setter Property="Margin" Value="-2,0,12,0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <!-- What opens a row in place, and what it opens. -->
+  <Style Selector="Button.opener">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Margin" Value="-6,0,0,0" />
+    <Setter Property="Width" Value="22" />
+    <Setter Property="MinHeight" Value="20" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <Style Selector="Border.opened">
+    <Setter Property="Margin" Value="18,8,0,8" />
+    <Setter Property="Padding" Value="16,14" />
+  </Style>
+
+  <Style Selector="TextBlock.changed">
+    <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+    <Setter Property="FontSize" Value="9" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <!-- The headings are buttons that sort. The padding is taken back on the leading side, so the
+       word still starts where the column does. -->
+  <Style Selector="Button.column">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="4,2" />
+    <Setter Property="Margin" Value="-4,0,8,0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
   </Style>
 
   <Style Selector="Border.error">

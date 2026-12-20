@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Workbench.App.ViewModels"
              xmlns:app="using:Workbench.App"
+             xmlns:views="using:Workbench.App.Views"
              xmlns:core="using:Workbench.Core"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -9,13 +10,40 @@
              x:Class="Workbench.App.Views.WorkItemsView"
              x:DataType="vm:WorkItemsViewModel">
 
-  <Grid ColumnDefinitions="230,*">
+  <Grid ColumnDefinitions="290,*">
 
     <!-- Filters. Every one of these changes the query that goes to the server rather than
          filtering a local copy, so the counts below are always the project's counts. -->
     <Border Grid.Column="0" Classes="sidebar">
       <ScrollViewer>
         <StackPanel Spacing="14">
+
+          <Button Content="{app:Tr newOpen}" HorizontalAlignment="Stretch"
+                  Command="{Binding OpenNewCommand}" />
+
+          <Button Content="{app:Tr workWriteQuery}" HorizontalAlignment="Stretch"
+                  ToolTip.Tip="{app:Tr workWriteQueryTip}"
+                  IsEnabled="{Binding !IsCustomQuery}"
+                  Command="{Binding WriteQueryCommand}" />
+
+          <!-- Outside the filters, which are switched off while a query is open: going from one
+               saved query to the next should not need a trip back through them. -->
+          <StackPanel Spacing="4" IsVisible="{Binding SavedQueries.Count}">
+            <TextBlock Text="{app:Tr querySavedHeading}" Classes="label" />
+            <ItemsControl ItemsSource="{Binding SavedQueries}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="core:SavedQuery">
+                  <Button Classes="link" ToolTip.Tip="{Binding Text}"
+                          Command="{Binding $parent[ItemsControl].((vm:WorkItemsViewModel)DataContext).UseSavedQueryCommand}"
+                          CommandParameter="{Binding}">
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <StackPanel Spacing="14" IsEnabled="{Binding !IsCustomQuery}">
 
           <StackPanel Spacing="6">
             <TextBlock Text="{app:Tr workWhose}" Classes="label" />
@@ -24,7 +52,8 @@
                       SelectedIndex="{Binding ScopeIndex}" />
           </StackPanel>
 
-          <CheckBox Content="{app:Tr workOpenOnly}" IsChecked="{Binding OpenOnly}" />
+          <CheckBox Content="{app:Tr workOpenOnly}" IsChecked="{Binding OpenOnly}"
+                    IsEnabled="{Binding OpenOnlyApplies}" />
 
           <StackPanel Spacing="6">
             <TextBlock Text="{app:Tr workChanged}" Classes="label" />
@@ -43,11 +72,22 @@
             </TextBox>
           </StackPanel>
 
+          <StackPanel Spacing="6" IsVisible="{Binding States.Count}">
+            <TextBlock Text="{app:Tr workState}" Classes="label" />
+            <ItemsControl ItemsSource="{Binding States}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:WorkItemsViewModel+NamedFilter">
+                  <CheckBox Content="{Binding Name}" IsChecked="{Binding Selected}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
           <StackPanel Spacing="6" IsVisible="{Binding Types.Count}">
             <TextBlock Text="{app:Tr workType}" Classes="label" />
             <ItemsControl ItemsSource="{Binding Types}">
               <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:WorkItemsViewModel+TypeFilter">
+                <DataTemplate x:DataType="vm:WorkItemsViewModel+NamedFilter">
                   <CheckBox Content="{Binding Name}" IsChecked="{Binding Selected}" />
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
@@ -57,28 +97,92 @@
           <Button Content="{app:Tr workClearFilters}" HorizontalAlignment="Stretch"
                   Command="{Binding ClearFiltersCommand}" />
 
-          <StackPanel Spacing="4">
+          <StackPanel Spacing="4" IsVisible="{Binding !IsCustomQuery}">
             <TextBlock Text="{app:Tr workQuerySent}" Classes="label" />
             <!-- Shown rather than hidden: when a list is empty the first useful question is what
                  was actually asked, and guessing at it from four controls is worse than reading
                  it. -->
-            <SelectableTextBlock Text="{Binding QueryText}" Classes="code" TextWrapping="Wrap" />
+            <SelectableTextBlock Text="{Binding QueryText}" Classes="code" TextWrapping="Wrap"
+                                 FlowDirection="LeftToRight" />
           </StackPanel>
 
+          </StackPanel>
         </StackPanel>
       </ScrollViewer>
     </Border>
 
     <DockPanel Grid.Column="1">
 
+      <!-- A new item. Over the list, so that it is seen to arrive in it. -->
+      <Border DockPanel.Dock="Top" Classes="statusbar" IsVisible="{Binding IsNewOpen}">
+        <DockPanel MaxHeight="460">
+          <StackPanel DockPanel.Dock="Top" Spacing="12" Margin="0,0,0,12">
+            <TextBlock Text="{app:Tr newHeading}" Classes="h2" />
+            <StackPanel Spacing="5" Width="226" HorizontalAlignment="Left">
+              <TextBlock Text="{app:Tr workColType}" Classes="label" />
+              <ComboBox ItemsSource="{Binding NewTypes}" SelectedItem="{Binding NewType}"
+                        HorizontalAlignment="Stretch" />
+            </StackPanel>
+            <ProgressBar Classes="thin" IsIndeterminate="True" IsVisible="{Binding IsNewBusy}" />
+          </StackPanel>
+          <!-- Outside the scrolling part: some projects ask for thirty fields. -->
+          <StackPanel DockPanel.Dock="Bottom" Spacing="10" Margin="0,12,0,0">
+            <Border Classes="error" IsVisible="{Binding NewError, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <SelectableTextBlock Text="{Binding NewError}" TextWrapping="Wrap" />
+            </Border>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="{app:Tr newCreate}" Classes="accent" Command="{Binding CreateCommand}"
+                      IsEnabled="{Binding CanCreate}" />
+              <Button Content="{app:Tr editCancel}" Command="{Binding CloseNewCommand}" />
+            </StackPanel>
+          </StackPanel>
+          <ScrollViewer>
+            <views:FieldsView DataContext="{Binding NewFields}" Margin="0,0,14,0"
+                              IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}" />
+          </ScrollViewer>
+        </DockPanel>
+      </Border>
+
+      <!-- A query of one's own. Over the list rather than in the sidebar, which is too narrow to
+           write one in. Left to right in both languages, because WIQL and JQL are. -->
+      <Border DockPanel.Dock="Top" Classes="statusbar" IsVisible="{Binding IsCustomQuery}">
+        <StackPanel Spacing="8">
+          <TextBox Text="{Binding CustomQuery}" AcceptsReturn="True" TextWrapping="Wrap"
+                   FontFamily="Consolas, Menlo, monospace" FontSize="12"
+                   MinHeight="72" MaxHeight="180" FlowDirection="LeftToRight">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Ctrl+Enter" Command="{Binding RunQueryCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Content="{app:Tr workRunQuery}" Classes="accent"
+                    ToolTip.Tip="{app:Tr workRunQueryTip}" Command="{Binding RunQueryCommand}" />
+            <Button Content="{app:Tr workUseFilters}" Command="{Binding UseFiltersCommand}" />
+            <TextBox Width="200" Margin="16,0,0,0" MaxLength="80" Text="{Binding QueryName}"
+                     PlaceholderText="{app:Tr queryNameHint}" />
+            <Button Content="{app:Tr querySave}" Command="{Binding SaveQueryCommand}" />
+            <Button Content="{app:Tr queryDelete}" Command="{Binding DeleteQueryCommand}"
+                    IsVisible="{Binding IsSavedQuery}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
       <Border DockPanel.Dock="Top" Classes="statusbar">
-        <Grid ColumnDefinitions="Auto,*,Auto">
-          <TextBlock Grid.Column="0" Text="{Binding Status}" VerticalAlignment="Center" />
-          <ProgressBar Grid.Column="1" Classes="thin" IsIndeterminate="True" Margin="12,0"
+        <Grid ColumnDefinitions="*,Auto,220,Auto,Auto">
+          <TextBlock Grid.Column="0" Text="{Binding StatusLine}" VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StatusLine}" />
+          <ProgressBar Grid.Column="1" Classes="thin" IsIndeterminate="True" Width="80" Margin="12,0"
                        IsVisible="{Binding IsBusy}" />
+          <TextBox Grid.Column="2" Classes="clearButton" Margin="0,0,10,0"
+                   PlaceholderText="{app:Tr findHint}" ToolTip.Tip="{app:Tr findTip}"
+                   Text="{Binding Find}" />
+          <Button Grid.Column="3" Content="{app:Tr rowOpen}" Margin="0,0,8,0"
+                  ToolTip.Tip="{app:Tr rowOpenTip}"
+                  Command="{Binding Selected.ToggleCommand}"
+                  IsEnabled="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}" />
           <!-- Disabled with nothing selected: the command is harmless when there is no
                selection, but a button that can be pressed and does nothing is a bug report. -->
-          <Button Grid.Column="2" Content="{app:Tr workOpenInBrowser}"
+          <Button Grid.Column="4" Content="{app:Tr workOpenInBrowser}"
                   Command="{Binding OpenInBrowserCommand}"
                   IsEnabled="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}" />
         </Grid>
@@ -92,34 +196,122 @@
            step, which is the price of not pulling in a grid control a minor version behind the
            rest of Avalonia. -->
       <Border DockPanel.Dock="Top" Classes="columns">
-        <Grid ColumnDefinitions="92,92,*,112,168,124,104">
-          <TextBlock Grid.Column="0" Text="{app:Tr workColType}" />
-          <TextBlock Grid.Column="1" Text="{app:Tr workColId}" />
-          <TextBlock Grid.Column="2" Text="{app:Tr workColTitle}" />
-          <TextBlock Grid.Column="3" Text="{app:Tr workColState}" />
-          <TextBlock Grid.Column="4" Text="{app:Tr workColAssignedTo}" />
-          <TextBlock Grid.Column="5" Text="{app:Tr workColSprint}" />
-          <TextBlock Grid.Column="6" Text="{app:Tr workColChanged}" />
+        <Grid ColumnDefinitions="24,92,*,82,100,106,114,114,72">
+          <Button Grid.Column="1" Classes="column" Command="{Binding SortByCommand}" CommandParameter="id"
+                  ToolTip.Tip="{app:Tr sortTip}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{app:Tr workColId}" />
+              <TextBlock Text="{Binding Sort[id]}" />
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="2" Classes="column" Command="{Binding SortByCommand}" CommandParameter="title"
+                  ToolTip.Tip="{app:Tr sortTip}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{app:Tr workColTitle}" />
+              <TextBlock Text="{Binding Sort[title]}" />
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="3" Classes="column" Command="{Binding SortByCommand}" CommandParameter="type"
+                  ToolTip.Tip="{app:Tr sortTip}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{app:Tr workColType}" />
+              <TextBlock Text="{Binding Sort[type]}" />
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="4" Classes="column" Command="{Binding SortByCommand}" CommandParameter="sprint"
+                  ToolTip.Tip="{app:Tr sortTip}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{app:Tr workColSprint}" />
+              <TextBlock Text="{Binding Sort[sprint]}" />
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="5" Classes="column" Command="{Binding SortByCommand}" CommandParameter="state"
+                  ToolTip.Tip="{app:Tr sortTip}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{app:Tr workColState}" />
+              <TextBlock Text="{Binding Sort[state]}" />
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="6" Classes="column" Command="{Binding SortByCommand}" CommandParameter="assigned"
+                  ToolTip.Tip="{app:Tr sortTip}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{app:Tr workColAssignedTo}" />
+              <TextBlock Text="{Binding Sort[assigned]}" />
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="7" Classes="column" Command="{Binding SortByCommand}" CommandParameter="reporter"
+                  ToolTip.Tip="{app:Tr sortTip}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{app:Tr workColReporter}" />
+              <TextBlock Text="{Binding Sort[reporter]}" />
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="8" Classes="column" Command="{Binding SortByCommand}" CommandParameter="changed"
+                  ToolTip.Tip="{app:Tr sortTip}">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Text="{app:Tr workColChanged}" />
+              <TextBlock Text="{Binding Sort[changed]}" />
+            </StackPanel>
+          </Button>
         </Grid>
       </Border>
 
-      <ListBox ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}"
-               Classes="rows">
+      <ListBox x:Name="List" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}"
+               Classes="rows" DoubleTapped="OnRowDoubleTapped">
         <ListBox.ItemTemplate>
-          <DataTemplate x:DataType="core:WorkItem">
-            <Grid ColumnDefinitions="92,92,*,112,168,124,104">
-              <TextBlock Grid.Column="0" Text="{Binding Type}" Classes="subtle" />
-              <TextBlock Grid.Column="1" Text="{Binding Key}" Classes="subtle"
-                         TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Key}" />
-              <TextBlock Grid.Column="2" Text="{Binding Title}" TextTrimming="CharacterEllipsis"
-                         ToolTip.Tip="{Binding Title}" />
-              <TextBlock Grid.Column="3" Text="{Binding State}" />
-              <TextBlock Grid.Column="4" Text="{Binding AssignedTo}" TextTrimming="CharacterEllipsis" />
-              <TextBlock Grid.Column="5" Text="{Binding Sprint}" Classes="subtle"
-                         TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding IterationPath}" />
-              <TextBlock Grid.Column="6" Text="{Binding ChangedDate, StringFormat='{}{0:dd MMM}'}"
-                         Classes="subtle" />
-            </Grid>
+          <DataTemplate x:DataType="vm:WorkItemRow">
+            <StackPanel>
+              <Grid ColumnDefinitions="24,92,*,82,100,106,114,114,72">
+                <Button Grid.Column="0" Classes="opener" Content="{Binding Glyph}" Command="{Binding ToggleCommand}"
+                        ToolTip.Tip="{app:Tr rowOpenTip}" />
+                <Button Grid.Column="1" Classes="link id" ToolTip.Tip="{app:Tr workOpenTip}"
+                        Command="{Binding $parent[ListBox].((vm:WorkItemsViewModel)DataContext).OpenItemCommand}"
+                        CommandParameter="{Binding Item}">
+                  <StackPanel Orientation="Horizontal" Spacing="4">
+                    <TextBlock Text="{Binding Item.Key}" />
+                    <TextBlock Text="●" Classes="changed" IsVisible="{Binding IsDirty}" />
+                  </StackPanel>
+                </Button>
+                <TextBlock Grid.Column="2" Text="{Binding Item.Title}" TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding Item.Title}" />
+                <TextBlock Grid.Column="3" Text="{Binding Item.Type}" Classes="subtle" TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding Item.Type}" />
+                <TextBlock Grid.Column="4" Text="{Binding Item.Sprint}" Classes="subtle" TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding Item.IterationPath}" />
+                <TextBlock Grid.Column="5" Text="{Binding Item.State}" TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding Item.State}" />
+                <TextBlock Grid.Column="6" Text="{Binding Item.AssignedTo}" TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding Item.AssignedTo}" />
+                <TextBlock Grid.Column="7" Text="{Binding Item.Reporter}" TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding Item.Reporter}" />
+                <TextBlock Grid.Column="8" Text="{Binding Item.ChangedDate, StringFormat='{}{0:dd MMM}'}"
+                           Classes="subtle" />
+              </Grid>
+
+              <!-- Built only for a row that is open: the content is nothing for the others. -->
+              <ContentControl Content="{Binding Shown}" HorizontalContentAlignment="Stretch">
+                <ContentControl.DataTemplates>
+                  <DataTemplate x:DataType="vm:ItemEditor">
+                    <Border Classes="card opened" KeyDown="OnOpenedKeyDown">
+                      <StackPanel Spacing="12">
+                        <ProgressBar Classes="thin" IsIndeterminate="True" IsVisible="{Binding IsBusy}" />
+                        <Border Classes="error" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}">
+                          <SelectableTextBlock Text="{Binding Error}" TextWrapping="Wrap" />
+                        </Border>
+                        <views:FieldsView DataContext="{Binding Fields}" IsEnabled="{Binding !$parent[Border].((vm:ItemEditor)DataContext).IsBusy}"
+                                          IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <Button Content="{app:Tr editSave}" Classes="accent" Command="{Binding SaveCommand}"
+                                  IsEnabled="{Binding IsDirty}" />
+                          <Button Content="{app:Tr editDiscard}" ToolTip.Tip="{app:Tr editDiscardTip}" Command="{Binding ReadCommand}" />
+                          <TextBlock Text="{Binding Note}" VerticalAlignment="Center" Classes="subtle" />
+                        </StackPanel>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ContentControl.DataTemplates>
+              </ContentControl>
+            </StackPanel>
           </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>

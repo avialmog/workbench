@@ -8,13 +8,14 @@ using System.Text.Json;
 namespace Workbench.Core;
 
 /// <summary>
-/// A read-only Jira Cloud client, for the work items list.
+/// A Jira Cloud client, for the work items list. All of it reads, except
+/// <see cref="SaveAsync"/>.
 ///
 /// As with the Azure DevOps client, the <see cref="HttpClient"/> is taken rather than made, so
 /// the tests can hand it recorded payloads and exercise the paging and the field flattening for
 /// real without a site or a token.
 /// </summary>
-public sealed class JiraClient(HttpClient http, JiraConnection connection) : IWorkItemSource
+public sealed partial class JiraClient(HttpClient http, JiraConnection connection) : IWorkItemSource
 {
     /// <summary>
     /// Jira caps a page of search results. Asking for more is not an error - the server simply
@@ -72,6 +73,41 @@ public sealed class JiraClient(HttpClient http, JiraConnection connection) : IWo
         return cloudId;
     }
 
+    /// <summary>The custom field this site keeps the sprint in, once looked up.</summary>
+    private string? sprintField;
+
+    /// <summary>
+    /// Finds the sprint field. Its id differs from site to site ("customfield_10020" on many, and
+    /// not on others), but its type is the same everywhere, so the site is asked for its fields
+    /// and the type is what is matched.
+    /// </summary>
+    public async Task PrepareAsync(CancellationToken ct = default)
+    {
+        if (sprintField is not null) return;
+        using var json = await SendAsync(HttpMethod.Get, "field", null, ct);
+
+        sprintField = json.RootElement.EnumerateArray()
+            .Where(f => f.TryGetProperty("schema", out var schema) &&
+                        Text(schema, "custom") == "com.pyxis.greenhopper.jira:gh-sprint")
+            .Select(f => Text(f, "id"))
+            .FirstOrDefault(id => id.Length > 0);
+    }
+
+    /// <summary>
+    /// An issue keeps every sprint it has been through. The one that is running is the one people
+    /// mean; failing that, the last in the list is the latest it was put in.
+    /// </summary>
+    private string Sprint(JsonElement fields)
+    {
+        if (sprintField is null || fields.ValueKind != JsonValueKind.Object ||
+            !fields.TryGetProperty(sprintField, out var value) || value.ValueKind != JsonValueKind.Array)
+            return "";
+
+        var sprints = value.EnumerateArray().ToArray();
+        var active = sprints.Where(s => Text(s, "state") == "active").ToArray();
+        return (active.Length > 0 ? active : sprints).Select(s => Text(s, "name")).LastOrDefault() ?? "";
+    }
+
     public string Render(WorkItemQuery query) => query.ToJql(Connection.ProjectKey);
 
     /// <summary>
@@ -101,10 +137,13 @@ public sealed class JiraClient(HttpClient http, JiraConnection connection) : IWo
     /// ids and nothing else, Jira's search returns the issues with whatever fields were asked
     /// for.
     /// </summary>
-    public async Task<IReadOnlyList<WorkItem>> GetWorkItemsAsync(
-        WorkItemQuery query, int maxItems = 400, CancellationToken ct = default)
+    public Task<IReadOnlyList<WorkItem>> GetWorkItemsAsync(
+        WorkItemQuery query, int maxItems = 400, CancellationToken ct = default) =>
+        RunQueryAsync(Render(query), maxItems, ct);
+
+    public async Task<IReadOnlyList<WorkItem>> RunQueryAsync(
+        string jql, int maxItems = 400, CancellationToken ct = default)
     {
-        var jql = Render(query);
         var items = new List<WorkItem>();
         string? pageToken = null;
 
@@ -113,7 +152,9 @@ public sealed class JiraClient(HttpClient http, JiraConnection connection) : IWo
             var body = new Dictionary<string, object>
             {
                 ["jql"] = jql,
-                ["fields"] = WorkItemQuery.JiraFields,
+                ["fields"] = sprintField is null
+                    ? WorkItemQuery.JiraFields
+                    : [.. WorkItemQuery.JiraFields, sprintField],
                 ["maxResults"] = Math.Min(PageLimit, maxItems - items.Count),
             };
             if (pageToken is not null) body["nextPageToken"] = pageToken;
@@ -154,6 +195,45 @@ public sealed class JiraClient(HttpClient http, JiraConnection connection) : IWo
             .Order(StringComparer.CurrentCulture)];
     }
 
+    /// <summary>
+    /// Everyone who can be given an issue in the project. The server takes its page of accounts
+    /// first and drops the ones that do not qualify afterwards, so a short page is not the last
+    /// one; only an empty page is. Stopped at ten all the same.
+    /// </summary>
+    public async Task<IReadOnlyList<Person>> ListPeopleAsync(CancellationToken ct = default)
+    {
+        const int size = 200;
+        var found = new List<Person>();
+
+        for (var page = 0; page < 10; page++)
+        {
+            using var json = await SendAsync(HttpMethod.Get,
+                $"user/assignable/search?project={Uri.EscapeDataString(Connection.ProjectKey)}" +
+                $"&startAt={page * size}&maxResults={size}", null, ct);
+            if (json.RootElement.GetArrayLength() == 0) break;
+
+            found.AddRange(json.RootElement.EnumerateArray()
+                .Select(p => new Person(Text(p, "accountId"), Text(p, "displayName"))));
+        }
+
+        return Person.InOrder(found);
+    }
+
+    /// <summary>From the same answer as the types, which lists each type's statuses under it.</summary>
+    public async Task<IReadOnlyList<string>> ListStatesAsync(CancellationToken ct = default)
+    {
+        using var json = await SendAsync(
+            HttpMethod.Get, $"project/{Uri.EscapeDataString(Connection.ProjectKey)}/statuses", null, ct);
+
+        return [.. json.RootElement.EnumerateArray()
+            .Where(t => t.TryGetProperty("statuses", out var statuses) && statuses.ValueKind == JsonValueKind.Array)
+            .SelectMany(t => t.GetProperty("statuses").EnumerateArray())
+            .Select(s => Text(s, "name"))
+            .Where(name => !string.IsNullOrEmpty(name))
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.CurrentCulture)];
+    }
+
     internal WorkItem ReadIssue(JsonElement issue)
     {
         var fields = issue.TryGetProperty("fields", out var f) ? f : default;
@@ -171,8 +251,13 @@ public sealed class JiraClient(HttpClient http, JiraConnection connection) : IWo
                          fields.TryGetProperty("assignee", out var assignee)
                 ? Text(assignee, "displayName")
                 : "",
+            Reporter = fields.ValueKind == JsonValueKind.Object &&
+                       fields.TryGetProperty("reporter", out var reporter)
+                ? Text(reporter, "displayName")
+                : "",
             ChangedDate = Date(fields, "updated"),
             CreatedDate = Date(fields, "created"),
+            IterationPath = Sprint(fields),
             Tags = Labels(fields),
             Priority = Named(fields, "priority"),
             Url = string.IsNullOrEmpty(key) ? null : Connection.IssuePage(key),
@@ -250,11 +335,12 @@ public sealed class JiraClient(HttpClient http, JiraConnection connection) : IWo
 
             if (!response.IsSuccessStatusCode)
                 throw new TrackerException(
-                    Explain(response, text, Connection.TokenKind), response.StatusCode);
+                    Explain(response, text, Connection.TokenKind, url), response.StatusCode);
 
             try
             {
-                return JsonDocument.Parse(text);
+                // A successful write answers 204, with no body at all.
+                return JsonDocument.Parse(response.StatusCode == HttpStatusCode.NoContent ? "{}" : text);
             }
             catch (JsonException error)
             {
@@ -270,7 +356,14 @@ public sealed class JiraClient(HttpClient http, JiraConnection connection) : IWo
     /// <c>errors</c> object. A bad JQL arrives in the first and is worth quoting exactly - it
     /// names the clause it could not parse.
     /// </summary>
-    internal static string Explain(HttpResponseMessage response, string body, JiraTokenKind kind)
+    /// <remarks>
+    /// A 404 without either of those did not come from Jira: Atlassian answers for a site name
+    /// nobody has with a 404 and a singular <c>errorMessage</c> saying the site is "temporarily
+    /// unavailable", which is misleading enough not to quote. So that case blames the address.
+    /// The gateway is excepted, because by then the site has already answered with its cloud id.
+    /// </remarks>
+    internal static string Explain(
+        HttpResponseMessage response, string body, JiraTokenKind kind, Uri url)
     {
         var detail = "";
         try
@@ -302,7 +395,10 @@ public sealed class JiraClient(HttpClient http, JiraConnection connection) : IWo
         {
             401 => "the e-mail address and API token were not accepted",
             403 => "the account is valid but not allowed to do this",
-            404 => "no such site, project or route at this address",
+            404 when url.Host != "api.atlassian.com" =>
+                $"no Jira site at {url.Host}. Check the site address in settings; it is the first " +
+                "part of the address your browser shows when Jira is open",
+            404 => "no such project or route at this address",
             429 => "too many requests; Jira is rate limiting this account",
             _ => response.ReasonPhrase ?? "the request failed",
         };
