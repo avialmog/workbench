@@ -24,23 +24,36 @@ bundled, cross-platform except for the token store, which is Windows DPAPI.
 > `13.0` the code parses and the generator then emits nothing, so every property fails CS9248.
 > The props file spells this out and names the way off it.
 
-![work items, dark](docs/work-items-dark.png)
+![work items, dark, with one opened in place](docs/work-items-dark.png)
 
-![pipeline runs, dark](docs/pipelines-dark.png)
+![pull requests, dark](docs/pull-requests-dark.png)
 
-The window follows the system between light and dark unless another theme is chosen; those two are dark. The names and numbers
-in them are invented — the screenshots were taken against a local stub server rather than a real
-organization, so nothing anyone works on is in them.
+![a local repository, dark](docs/local-dark.png)
 
-![the connection page](docs/settings.png)
+![pipeline runs, dark, with a failed run opened](docs/pipelines-dark.png)
+
+The window follows the system between light and dark unless another theme is chosen; these four
+are dark. The names, numbers and history in them are invented: the rows were put into the real
+window by hand, and the repository is a throwaway one, so nothing anyone works on is in them.
+
+![the connection page, light](docs/settings.png)
 
 ## What it does
 
 **Work items.** Filters by whose they are (assigned to you, opened by you, everyone), whether
-they are open, how recently they changed, their state, their type, and a title search. Every filter changes
+they are open, how recently they changed, their sprint, their state, their type, and a title search. Every filter changes
 the query sent to the server rather than filtering a local copy, so the count under the list is
 the project's count and not a page's. The query it sends is printed under the filters, because
 when a list comes back empty the first useful question is what was actually asked.
+
+**Sprint** offers every sprint, active ones first, then those to come, then the finished ones. In
+Azure DevOps they are the project's whole iteration tree, and choosing one takes everything
+*under* its path, so a release takes its sprints; a sprint is active when today falls within its
+dates. In Jira they are the sprints of the project's scrum boards, asked for by number because two
+boards can each have a "Sprint 12", with only the latest 20 finished ones offered. *Active* there
+means what the board says: a sprint stays active until someone completes it, so a board where
+nobody does can have many, and they still hold the work. **Active sprints** takes every one of them,
+and is offered only when there is one.
 
 The same filters drive both trackers: one `WorkItemQuery`, rendered as WIQL for Azure DevOps and
 as JQL for Jira. The two renderings are not as similar as they look, and the differences are
@@ -383,8 +396,8 @@ paste into a bug report unread.
 | Project | What is in it |
 | --- | --- |
 | `Workbench.Core` | Both tracker clients, the query builders, the models, the token store, the git runner. No UI. |
-| `Workbench.Core.Tests` | 307 tests. No network and no token; the git ones build throwaway repositories in the temp folder. |
-| `Workbench.App.Tests` | 63 tests over the two string tables and the XAML that reads them, the themes, editing, searching and sorting, and the branch list's selection. |
+| `Workbench.Core.Tests` | 318 tests. No network and no token; the git ones build throwaway repositories in the temp folder. |
+| `Workbench.App.Tests` | 66 tests over the two string tables and the XAML that reads them, the themes, editing, searching and sorting, the sprint filter, and the branch list's selection. |
 | `Workbench.App` | The Avalonia window. |
 | `Directory.Build.props` | The target framework and language version for all four, and why they are what they are. |
 
