@@ -67,6 +67,13 @@ public interface IWorkItemSource
     Task<IReadOnlyList<Person>> ListPeopleAsync(CancellationToken ct = default);
 
     /// <summary>
+    /// The sprints for the sprint filter, current first. Empty where the tracker has none to
+    /// offer, which leaves the filter at "any sprint" rather than failing the list.
+    /// </summary>
+    Task<IReadOnlyList<Sprint>> ListSprintsAsync(CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<Sprint>>([]);
+
+    /// <summary>
     /// Who the stored credential belongs to. Used to check a connection before saving it, so
     /// that a machine is never left configured with a token that does not work.
     /// </summary>

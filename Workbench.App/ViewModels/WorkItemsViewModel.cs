@@ -207,6 +207,7 @@ public partial class WorkItemsViewModel(Session session) : ViewModelBase
         OpenOnly = OpenOnly,
         TitleContains = Search,
         ChangedWithinDays = RecencyDays[Clamp(RecencyIndex, RecencyDays.Length)],
+        Sprints = ChosenSprints,
         Types = [.. Types.Where(t => t.Selected).Select(t => t.Name)],
         States = [.. States.Where(s => s.Selected).Select(s => s.Name)],
     };
@@ -410,6 +411,7 @@ public partial class WorkItemsViewModel(Session session) : ViewModelBase
             if (States.Count == 0) await LoadNamesAsync(States, client.ListStatesAsync, token);
 
             if (!askedForPeople) _ = LoadPeopleAsync(client);
+            if (!askedForSprints) _ = LoadSprintsAsync(client);
 
             var items = ranQuery is { } query
                 ? await client.RunQueryAsync(query, maxItems: 400, token)
@@ -500,6 +502,8 @@ public partial class WorkItemsViewModel(Session session) : ViewModelBase
         Find = "";
         ScopeIndex = 0;
         RecencyIndex = 0;
+        chosenSprint = AnySprint;
+        RenewSprints();
         OpenOnly = true;
         Reload();
     }
@@ -515,6 +519,8 @@ public partial class WorkItemsViewModel(Session session) : ViewModelBase
         askedForPeople = false;
         people = [];
         RenewScopes(ScopeIndex < FixedScopes ? ScopeIndex : 0);
+        // The other tracker's sprints are not this one's.
+        ForgetSprints();
         // The other tracker would not understand it.
         LeaveCustomQuery();
         ReadSavedQueries();
@@ -538,6 +544,7 @@ public partial class WorkItemsViewModel(Session session) : ViewModelBase
         RenewScopes(scope);
         OnPropertyChanged(nameof(RecencyNames));
         RecencyIndex = Clamp(recency, RecencyNames.Length);
+        RenewSprints();
 
         OnPropertyChanged(nameof(QueryText));
         OnPropertyChanged(nameof(StatusLine));

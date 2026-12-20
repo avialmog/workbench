@@ -46,6 +46,13 @@ public sealed record WorkItemQuery
     /// </summary>
     public IReadOnlyList<string> States { get; init; } = [];
 
+    /// <summary>
+    /// Restrict to these sprints, or any sprint when empty: <see cref="Sprint.Id"/>, so an
+    /// iteration path for Azure DevOps and a sprint number for Jira. More than one when the
+    /// current sprint is asked for and several teams have one running.
+    /// </summary>
+    public IReadOnlyList<string> Sprints { get; init; } = [];
+
     /// <summary>Only items touched within this many days, or every item when null.</summary>
     public int? ChangedWithinDays { get; init; }
 
@@ -85,6 +92,11 @@ public sealed record WorkItemQuery
 
         if (Types.Count > 0)
             where.Add($"[System.WorkItemType] IN ({string.Join(", ", Types.Select(WiqlLiteral))})");
+
+        // UNDER rather than =, so that a release takes the sprints inside it, as Azure DevOps'
+        // own queries do. Bracketed, because the ORs would otherwise bind with the ANDs around.
+        if (Sprints.Count > 0)
+            where.Add($"({string.Join(" OR ", Sprints.Select(s => $"[System.IterationPath] UNDER {WiqlLiteral(s)}"))})");
 
         if (ChangedWithinDays is { } days)
             where.Add($"[System.ChangedDate] >= @today - {days.ToString(CultureInfo.InvariantCulture)}");
@@ -159,6 +171,11 @@ public sealed record WorkItemQuery
 
         if (Types.Count > 0)
             where.Add($"issuetype in ({string.Join(", ", Types.Select(JqlLiteral))})");
+
+        // By number: a name would also match another board's sprint of the same name. Anything
+        // that is not a number is quoted, so it can only ever be a value.
+        if (Sprints.Count > 0)
+            where.Add($"sprint in ({string.Join(", ", Sprints.Select(s => s.All(char.IsAsciiDigit) && s.Length > 0 ? s : JqlLiteral(s)))})");
 
         if (ChangedWithinDays is { } days)
             where.Add($"updated >= -{days.ToString(CultureInfo.InvariantCulture)}d");

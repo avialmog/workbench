@@ -212,6 +212,10 @@ public static class Localization
         ["scopeEveryone"] = "Everyone",
 
         ["recencyAny"] = "Any time",
+        ["workSprint"] = "Sprint",
+        ["sprintAny"] = "Any sprint",
+        ["sprintCurrent"] = "Active sprints",
+        ["sprintRunning"] = "{0} (active)",
         ["recency7"] = "Last 7 days",
         ["recency30"] = "Last 30 days",
         ["recency90"] = "Last 90 days",
@@ -580,6 +584,10 @@ public static class Localization
         ["scopeEveryone"] = "של כולם",
 
         ["recencyAny"] = "בכל זמן",
+        ["workSprint"] = "ספרינט",
+        ["sprintAny"] = "כל ספרינט",
+        ["sprintCurrent"] = "ספרינטים פעילים",
+        ["sprintRunning"] = "{0} (פעיל)",
         ["recency7"] = "7 הימים האחרונים",
         ["recency30"] = "30 הימים האחרונים",
         ["recency90"] = "90 הימים האחרונים",

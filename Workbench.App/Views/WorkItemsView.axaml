@@ -63,6 +63,13 @@
           </StackPanel>
 
           <StackPanel Spacing="6">
+            <TextBlock Text="{app:Tr workSprint}" Classes="label" />
+            <ComboBox HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding SprintNames}"
+                      SelectedIndex="{Binding SprintIndex}" />
+          </StackPanel>
+
+          <StackPanel Spacing="6">
             <TextBlock Text="{app:Tr workTitleContains}" Classes="label" />
             <TextBox PlaceholderText="{app:Tr workSearchHint}"
                      Text="{Binding Search}">
