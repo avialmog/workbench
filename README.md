@@ -1,3 +1,5 @@
+<img src="docs/icon.svg" width="96" height="96" alt="">
+
 # Workbench
 
 [![build](https://github.com/avialmog/workbench/actions/workflows/build.yml/badge.svg)](https://github.com/avialmog/workbench/actions/workflows/build.yml)
